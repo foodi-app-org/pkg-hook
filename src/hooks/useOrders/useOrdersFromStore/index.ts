@@ -30,7 +30,7 @@ const toApiDate = (date: OrderDate): string | undefined => {
 export const useOrdersFromStore = ({
   callback, fromDate, toDate, search, channel
 }: UseOrdersProps = {}) => {
-  const { data, loading, refetch, error, called } = useQuery(GET_ALL_ORDER_FROM_STORE, {
+  const { data, loading, refetch, error, called, networkStatus } = useQuery(GET_ALL_ORDER_FROM_STORE, {
     notifyOnNetworkStatusChange: true,
     fetchPolicy: 'network-only',
     variables: {
@@ -44,5 +44,7 @@ export const useOrdersFromStore = ({
 
   const list = data?.getAllSalesStore ?? []
   const grouped = groupBy(list, 'status')
-  return [grouped, { refetch, loading: called ? loading : true, error }] as const
+  // `orders` (flat list) and `networkStatus` are what the admin orders board
+  // consumes; the grouped first element is kept for existing callers.
+  return [grouped, { orders: list, networkStatus, refetch, loading: called ? loading : true, error }] as const
 }

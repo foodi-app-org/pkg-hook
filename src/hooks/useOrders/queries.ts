@@ -62,8 +62,8 @@ query getAllOrderStoreFinal($idStore: ID, $search: String, $min: Int, $max: Int,
 `
 
 export const GET_ALL_ORDER_FROM_STORE = gql`
-query getAllSalesStore {
-  getAllSalesStore {
+query getAllSalesStore($fromDate: String, $toDate: String, $search: String, $channel: Int) {
+  getAllSalesStore(fromDate: $fromDate, toDate: $toDate, search: $search, channel: $channel) {
     change
     channel
     status
@@ -87,6 +87,7 @@ query getAllSalesStore {
     }
     updatedAt
     totalProductsPrice
+      netTotal
     unidProducts
     getUser {
       associateStore
