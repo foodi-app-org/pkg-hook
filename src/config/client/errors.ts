@@ -19,7 +19,9 @@ export const errorHandler = (error: ErrorWithErrors | null | undefined): boolean
     for (const err of error.errors) {
       if (err?.extensions) {
         const { code } = err.extensions
-        if (code === 'UNAUTHENTICATED' || code === 'FORBIDDEN') {
+        // FORBIDDEN means "not allowed for this role" (RBAC), not an invalid
+        // session: only authentication failures end the session.
+        if (code === 'UNAUTHENTICATED') {
           logout = true
           break
         }

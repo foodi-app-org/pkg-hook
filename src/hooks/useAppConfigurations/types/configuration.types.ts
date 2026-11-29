@@ -24,31 +24,39 @@ export interface UpsertConfigurationInput
 }
 
 export interface AppConfiguration {
+  __typename?: 'AppConfiguration'
   id: string
   scope: ConfigurationScope
   componentName: string
   key: string
   value: unknown
-  description?: string | null
+  description: string | null
   version: number
-  createdAt?: string
-  updatedAt?: string
+  createdAt: string | null
+  updatedAt: string | null
 }
 
 export interface ResolvedConfiguration {
+  __typename?: string
   componentName: string
   key: string
   value: unknown
   sourceScope: ConfigurationScope
   version: number
-  updatedAt?: string
+  updatedAt: string | null
 }
 
-export interface ConfigurationMutationResponse {
+export interface ConfigurationResponse<T> {
   success: boolean
   message: string
-  data: AppConfiguration | null
+  data: T | null
 }
+
+export type ConfigurationMutationResponse =
+  ConfigurationResponse<AppConfiguration>
+
+export type ConfigurationsMutationResponse =
+  ConfigurationResponse<AppConfiguration[]>
 
 export interface ConfigurationEvent {
   id: string
@@ -57,6 +65,7 @@ export interface ConfigurationEvent {
   componentName: string
   key: string
   eventType: ConfigurationEventType
+  source?: string | null
   previousValue?: unknown
   newValue?: unknown
   actorId?: string | null

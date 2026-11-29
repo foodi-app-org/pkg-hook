@@ -1,5 +1,7 @@
 import { gql } from '@apollo/client'
 
+import { APP_CONFIGURATION_FRAGMENT } from './fragments'
+
 export const GET_CONFIGURATION = gql`
   query GetConfiguration(
     $scope: ConfigurationScope!
@@ -11,17 +13,10 @@ export const GET_CONFIGURATION = gql`
       componentName: $componentName
       key: $key
     ) {
-      id
-      scope
-      componentName
-      key
-      value
-      description
-      version
-      createdAt
-      updatedAt
+      ...AppConfigurationFields
     }
   }
+  ${APP_CONFIGURATION_FRAGMENT}
 `
 
 export const GET_CONFIGURATIONS = gql`
@@ -39,16 +34,10 @@ export const GET_CONFIGURATIONS = gql`
       limit: $limit
       offset: $offset
     ) {
-      id
-      scope
-      componentName
-      key
-      value
-      description
-      version
-      updatedAt
+      ...AppConfigurationFields
     }
   }
+  ${APP_CONFIGURATION_FRAGMENT}
 `
 
 export const GET_RESOLVED_CONFIGURATION = gql`
@@ -60,6 +49,7 @@ export const GET_RESOLVED_CONFIGURATION = gql`
       componentName: $componentName
       key: $key
     ) {
+      __typename
       componentName
       key
       value

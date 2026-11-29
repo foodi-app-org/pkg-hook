@@ -1,38 +1,44 @@
-import { useMutation } from '@apollo/client'
-
 import { CREATE_ROLE_MUTATION } from './queries'
-import {
-  UseCreateRoleParams,
-  UseCreateRoleReturn,
-  CreateRoleResponse,
-  CreateRoleVars
-} from './useCreateRole.types'
+import { useRoleMutation } from './useRoleMutation'
 
-export const useCreateRole = (
-  {
-    sendNotification = () => {}
-  }: UseCreateRoleParams = {}
-): UseCreateRoleReturn => {
-  const [createRoleMutation, { loading, error, data }] = useMutation<
+import type {
+  CreateRoleResponse,
+  CreateRoleVars,
+  RoleMutationResponse,
+  UseCreateRoleParams,
+  UseCreateRoleReturn
+} from './types'
+
+
+
+export const useCreateRole = ({
+  sendNotification,
+  notifySuccess = false
+}: UseCreateRoleParams = {}): UseCreateRoleReturn => {
+  const {
+    execute,
+    loading,
+    error,
+    payload
+  } = useRoleMutation<
     CreateRoleResponse,
-    CreateRoleVars
-  >(CREATE_ROLE_MUTATION, {
-    onError: () => {
-      sendNotification({
-        title: 'Error',
-        description: 'Ocurrió un error inesperado',
-        backgroundColor: 'error'
-      })
-    },
-    onCompleted: () => null
+    CreateRoleVars,
+    RoleMutationResponse
+  >({
+    mutation: CREATE_ROLE_MUTATION,
+    select: data => data.createRoleMutation,
+    successMessage: 'Rol creado correctamente.',
+    errorMessage: 'No fue posible crear el rol.',
+    sendNotification,
+    notifySuccess
   })
 
   return [
-    createRoleMutation,
+    execute,
     {
       loading,
       error,
-      data: data?.createRoleMutation ?? null
+      data: payload
     }
   ]
 }

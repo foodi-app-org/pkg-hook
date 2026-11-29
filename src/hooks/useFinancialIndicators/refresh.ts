@@ -28,3 +28,22 @@ export async function refreshFinancialViews (client: ApolloClient<object>): Prom
     console.warn('[financial] refresh of financial views failed; data stays as last read', error)
   }
 }
+
+const FINANCIAL_TOPICS = new Set(['SALES', 'PAYMENTS'])
+
+/**
+ * Turns committed cash signals into refreshes: only CHANGE signals carrying a
+ * financial topic count, and a burst within `debounceMs` yields one refresh.
+ * @param refresh - Called once per burst.
+ * @param debounceMs - Quiet time before refreshing.
+ * @returns Signal handler.
+ */
+export function createFinancialSignalHandler (refresh: () => void, debounceMs = 300) {
+  let timer: ReturnType<typeof setTimeout> | null = null
+
+  return (event: { kind: string, topics: readonly string[] }): void => {
+    if (event.kind !== 'CHANGE' || !event.topics.some(topic => FINANCIAL_TOPICS.has(topic))) return
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => { timer = null; refresh() }, debounceMs)
+  }
+}

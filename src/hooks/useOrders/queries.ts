@@ -71,6 +71,7 @@ query getAllSalesStore($fromDate: String, $toDate: String, $search: String, $cha
     boardStatusId
     pCodeRef
     settlement { state refundPending originalMinor confirmedRefundMinor netMinor }
+    boardColumnId
     idStore
     pdpId
     locationUser

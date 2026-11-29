@@ -1,45 +1,56 @@
-import { useMutation, gql } from '@apollo/client'
+import { UPDATE_ROLES_PRIORITY } from './queries'
+import { useRoleMutation } from './useRoleMutation'
 
-// Define the mutation
-const UPDATE_ROLES_PRIORITY = gql`
-  mutation updateRolesPriority($roles: [IParamsPriority]!) {
-    updateRolesPriority(roles: $roles) {
-      success
-      message
-    }
-  }
-`
+import type {
+  RoleHookOptions,
+  RoleMutationResponse,
+  RolePriority,
+  UpdateRolesPriorityResponse,
+  UpdateRolesPriorityVars
+} from './types'
 
-/**
- * Custom hook to update roles priority
- * @returns {Object} - Returns the mutation function and the mutation state
- */
-export const useUpdateRolesPriority = () => {
-  const [updateRolesPriority, { data, loading, error }] = useMutation(UPDATE_ROLES_PRIORITY)
 
-  /**
-   * Function to update the priority of roles
-   * @param {Array} roles - The array of roles with their priorities to be updated
-   * @returns {Promise<void>}
-   */
-  const handleUpdateRolesPriority = async (roles: any[]) => {
-    try {
-      const response = await updateRolesPriority({
-        variables: { roles }
-      })
-
-      // You can handle the response or any additional logic here
-      return response
-    } catch (err) {
-      // Handle the error as needed
-      console.error('Error updating roles priority:', err)
-      return null
-    }
-  }
-
-  return [handleUpdateRolesPriority, {
+export const useUpdateRolesPriority = ({
+  sendNotification,
+  notifySuccess = false
+}: RoleHookOptions = {}) => {
+  const {
+    execute,
     data,
+    payload,
     loading,
     error
-  }]
+  } = useRoleMutation<
+    UpdateRolesPriorityResponse,
+    UpdateRolesPriorityVars,
+    RoleMutationResponse
+  >({
+    mutation: UPDATE_ROLES_PRIORITY,
+    select: data => data.updateRolesPriority,
+    successMessage: 'Prioridades actualizadas correctamente.',
+    errorMessage: 'No fue posible actualizar las prioridades.',
+    sendNotification,
+    notifySuccess
+  })
+
+  const handleUpdateRolesPriority = async (
+    roles: RolePriority[]
+  ) => {
+    return execute({
+      variables: {
+        roles
+      }
+    })
+  }
+
+  return [
+    handleUpdateRolesPriority,
+    {
+      data,
+      loading,
+      error,
+      result: payload,
+      affectedCount: payload?.affectedCount ?? 0
+    }
+  ] as const
 }

@@ -27,8 +27,8 @@ export const GET_SALES_INDICATORS = gql`
 `
 
 export const GET_FINANCIAL_ACTIVITY = gql`
-  query GetFinancialActivity($limit: Int) {
-    getFinancialActivity(limit: $limit) {
+  query GetFinancialActivity($limit: Int, $saleReference: String) {
+    getFinancialActivity(limit: $limit, saleReference: $saleReference) {
       id kind scope cancellation saleReference amountMinor methodKind methodName occurredAt actorId actorName reason
     }
   }

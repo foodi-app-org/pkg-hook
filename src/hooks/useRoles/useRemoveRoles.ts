@@ -1,40 +1,63 @@
-import { useMutation, gql } from '@apollo/client'
+import { REMOVE_ROLES_MUTATION } from './queries'
+import { useRoleMutation } from './useRoleMutation'
 
-// Define the GraphQL mutation
-const REMOVE_ROLES_MUTATION = gql`
-  mutation removeRoles($roleIds: [ID!]!) {
-    removeRoles(roleIds: $roleIds) {
-      success
-      message
-    }
-  }
-`
+import type {
+  RemoveRolesResponse,
+  RemoveRolesVars,
+  RoleHookOptions,
+  RoleMutationResponse
+} from './types'
+
 
 /**
- * Custom hook to call removeRoles mutation.
- *
- * @returns {Object} An object containing the mutation function and the loading/error state.
+ * Logically removes multiple roles.
+ * @param root0
+ * @param root0.sendNotification
+ * @param root0.notifySuccess
  */
-export function useRemoveRoles () {
-  const [removeRoles, { loading, error, data }] = useMutation(REMOVE_ROLES_MUTATION, {
-    onError: (err) => {
-      console.error('Error removing roles:', err)
-    }
+export const useRemoveRoles = ({
+  sendNotification,
+  notifySuccess = false
+}: RoleHookOptions = {}) => {
+  const {
+    execute,
+    data,
+    payload,
+    loading,
+    error
+  } = useRoleMutation<
+    RemoveRolesResponse,
+    RemoveRolesVars,
+    RoleMutationResponse
+  >({
+    mutation: REMOVE_ROLES_MUTATION,
+    select: data => data.removeRoles,
+    successMessage: 'Roles desactivados correctamente.',
+    errorMessage: 'No fue posible eliminar los roles.',
+    sendNotification,
+    notifySuccess
   })
 
-  const removeRolesHandler = async ({ roleIds = [] }) => {
-    try {
-      const { data } = await removeRoles({ variables: { roleIds } })
-      return data.removeRoles
-    } catch (err) {
-      console.error('Error removing roles:', err)
-      throw err
-    }
+  const removeRolesHandler = async ({
+    roleIds
+  }: RemoveRolesVars): Promise<RoleMutationResponse> => {
+    const response = await execute({
+      variables: {
+        roleIds
+      }
+    })
+
+    return response.data!.removeRoles
   }
 
-  return [removeRolesHandler, {
-    loading,
-    error,
-    data
-  }]
+  return [
+    removeRolesHandler,
+    {
+      loading,
+      error,
+      data,
+      result: payload,
+      affectedCount: payload?.affectedCount ?? 0
+    }
+  ] as const
 }

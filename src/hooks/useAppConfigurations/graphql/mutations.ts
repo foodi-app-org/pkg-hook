@@ -1,5 +1,7 @@
 import { gql } from '@apollo/client'
 
+import { APP_CONFIGURATION_FRAGMENT } from './fragments'
+
 export const UPSERT_CONFIGURATION = gql`
   mutation UpsertConfiguration(
     $input: UpsertConfigurationInput!
@@ -8,17 +10,11 @@ export const UPSERT_CONFIGURATION = gql`
       success
       message
       data {
-        id
-        scope
-        componentName
-        key
-        value
-        description
-        version
-        updatedAt
+        ...AppConfigurationFields
       }
     }
   }
+  ${APP_CONFIGURATION_FRAGMENT}
 `
 
 export const UPSERT_CONFIGURATIONS = gql`
@@ -29,17 +25,11 @@ export const UPSERT_CONFIGURATIONS = gql`
       success
       message
       data {
-        id
-        scope
-        componentName
-        key
-        value
-        description
-        version
-        updatedAt
+        ...AppConfigurationFields
       }
     }
   }
+  ${APP_CONFIGURATION_FRAGMENT}
 `
 
 export const RESET_CONFIGURATION = gql`

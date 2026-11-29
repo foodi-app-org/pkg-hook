@@ -1,15 +1,14 @@
 'use client'
 
 import { useApolloClient, useQuery } from '@apollo/client'
-import { useCallback, useRef } from 'react'
+import { useMemo } from 'react'
 
 import { useCashRealtime } from '../useCashManagement/useCashRealtime'
 
 import { GET_FINANCIAL_ACTIVITY, GET_SALES_INDICATORS } from './queries'
-import { refreshFinancialViews } from './refresh'
+import { createFinancialSignalHandler, refreshFinancialViews } from './refresh'
 
 import type { FinancialActivityItem, SalesIndicators } from './types'
-import type { CashSignal } from '../useCashManagement/subscriptions'
 import type { DashboardFilterInput } from '../useDashboardSummary'
 
 export * from './queries'
@@ -18,9 +17,10 @@ export * from './types'
 
 /**
  * Sales KPIs from the single backend engine (period flows + cohort at the cut-off).
- * @param filter
- * @param asOf
- * @param enabled
+ * @param filter - Period and timezone.
+ * @param asOf - NOW (current state) or PERIOD_CLOSE (state when the period ended).
+ * @param enabled - Skip the query when false.
+ * @returns Tuple of indicators and query state.
  */
 export function useSalesIndicators (filter: DashboardFilterInput = { preset: 'day' }, asOf: 'NOW' | 'PERIOD_CLOSE' = 'NOW', enabled = true) {
   const { data, loading, error, refetch } = useQuery<{ getSalesIndicators: SalesIndicators }>(GET_SALES_INDICATORS, {
@@ -32,34 +32,27 @@ export function useSalesIndicators (filter: DashboardFilterInput = { preset: 'da
 
 /**
  * Refunds and cancellations of the store, newest first.
- * @param limit
- * @param enabled
+ * @param limit - Maximum items (the server caps it at 50).
+ * @param enabled - Skip the query when false.
+ * @param saleReference - Restrict to one sale (its financial history).
+ * @returns Tuple of activity items and query state.
  */
-export function useFinancialActivity (limit = 20, enabled = true) {
+export function useFinancialActivity (limit = 20, enabled = true, saleReference?: string | null) {
   const { data, loading, error, refetch } = useQuery<{ getFinancialActivity: FinancialActivityItem[] }>(GET_FINANCIAL_ACTIVITY, {
-    variables: { limit }, skip: !enabled, fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first'
+    variables: { limit, saleReference: saleReference ?? null }, skip: !enabled, fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first'
   })
 
   return [data?.getFinancialActivity ?? [], { loading, error, refetch }] as const
 }
 
-const FINANCIAL_TOPICS = new Set(['SALES', 'PAYMENTS'])
-const REFRESH_DEBOUNCE_MS = 300
-
 /**
  * Keeps every open financial view current for all authorized sessions of the
- * store, reusing the committed cash signal (`cashManagementChanged`). Several
- * signals within the debounce window cause one refresh.
- * @param storeId
- * @param enabled
+ * store, reusing the committed cash signal (`cashManagementChanged`).
+ * @param storeId - Store of the session.
+ * @param enabled - Subscribe only when true.
  */
 export function useFinancialRealtime (storeId: string, enabled: boolean) {
   const client = useApolloClient()
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const onSignal = useCallback((event: CashSignal) => {
-    if (event.kind !== 'CHANGE' || !event.topics.some(topic => FINANCIAL_TOPICS.has(topic))) return
-    if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => { timer.current = null; void refreshFinancialViews(client) }, REFRESH_DEBOUNCE_MS)
-  }, [client])
+  const onSignal = useMemo(() => createFinancialSignalHandler(() => { void refreshFinancialViews(client) }), [client])
   useCashRealtime(storeId, enabled && Boolean(storeId), onSignal, () => undefined)
 }
