@@ -1,5 +1,7 @@
 'use client'
-import { gql, useMutation, useQuery } from '@apollo/client'
+import { gql, useApolloClient, useMutation, useQuery } from '@apollo/client'
+
+import { refreshFinancialViews } from '../useFinancialIndicators/refresh'
 
 export type RefundScope = 'FULL_REMAINING' | 'SELECTED'
 export type RefundDisposition = 'RESTOCK' | 'DAMAGED' | 'NO_STOCK'
@@ -88,9 +90,11 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
   const [request, requestState] = useMutation<{requestSaleRefund:SaleRefundView}, {input:RequestRefundInput}>(REQUEST_SALE_REFUND)
   const [confirm, confirmState] = useMutation<{confirmExternalSaleRefund:SaleRefundView},{input:ConfirmExternalRefundInput}>(CONFIRM_EXTERNAL_SALE_REFUND)
   const [cancel, cancelState] = useMutation<{cancelSaleRefund:SaleRefundView},{input:CancelRefundInput}>(CANCEL_SALE_REFUND)
+  const client = useApolloClient()
+  // Also refreshes indicators, order settlement and activity: they changed with the refund.
   const refresh = async () => {
     if (!isActive) return
-    await Promise.all([preview.refetch(),history.refetch()])
+    await Promise.all([preview.refetch(),history.refetch(),refreshFinancialViews(client)])
   }
   return {
     preview: preview.data?.getSaleRefundPreview ?? null,

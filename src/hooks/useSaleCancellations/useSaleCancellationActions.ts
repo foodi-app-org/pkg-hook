@@ -3,10 +3,13 @@
 import { useApolloClient, useMutation } from '@apollo/client'
 import { useCallback, useRef, useState } from 'react'
 
+import { FINANCIAL_QUERY_NAMES } from '../useFinancialIndicators/refresh'
+
 import { cancellationErrorDescription, notificationForCancellation } from './notification.helpers'
 import {
   CANCEL_UNPAID_SALE_ORDER,
   CONFIRM_EXTERNAL_SALE_CANCELLATION,
+  RECOVER_STUCK_SALE_CANCELLATION,
   REQUEST_CANCELLATION_MANUAL_REVIEW,
   REQUEST_FULL_SALE_CANCELLATION,
   WITHDRAW_PENDING_SALE_CANCELLATION
@@ -15,9 +18,11 @@ import {
 import type {
   CancelUnpaidOrderInput,
   ConfirmExternalSaleCancellationInput,
+  RecoverStuckSaleCancellationInput,
   RequestCancellationManualReviewInput,
   RequestFullSaleCancellationInput,
   SaleCancellationAction,
+  SaleCancellationRecoveryResult,
   SaleCancellationView,
   UseSaleCancellationOptions,
   WithdrawPendingSaleCancellationInput
@@ -39,7 +44,8 @@ const DEFAULT_REFETCH_QUERIES = [
   'CashSessions',
   'CurrentCashSession',
   'CashUnlinkedSales',
-  'getOneSalesStore'
+  'getOneSalesStore',
+  ...FINANCIAL_QUERY_NAMES
 ]
 
 const noNotification = () => undefined
@@ -87,6 +93,11 @@ export function useSaleCancellationActions(options: SaleCancellationActionsOptio
     { requestCancellationManualReview: SaleCancellationView },
     { input: RequestCancellationManualReviewInput }
   >(REQUEST_CANCELLATION_MANUAL_REVIEW, { fetchPolicy: 'no-cache', errorPolicy: 'none' })
+
+  const [recoverMutation, recoverState] = useMutation<
+    { recoverStuckSaleCancellation: SaleCancellationRecoveryResult },
+    { input: RecoverStuckSaleCancellationInput }
+  >(RECOVER_STUCK_SALE_CANCELLATION, { fetchPolicy: 'no-cache', errorPolicy: 'none' })
 
   const notify = useCallback((message: {
     title: string
@@ -174,16 +185,24 @@ export function useSaleCancellationActions(options: SaleCancellationActionsOptio
       return r.data?.requestCancellationManualReview
     }, input.saleReference), [execute, manualMutation])
 
+  /** Links the refund if it exists, otherwise discards the stuck operation. Requires approve permission. */
+  const recoverStuck = useCallback(async (input: RecoverStuckSaleCancellationInput, saleReference?: string) =>
+    execute('recoverStuck', async () => {
+      const r = await recoverMutation({ variables: { input } })
+      return r.data?.recoverStuckSaleCancellation?.cancellation
+    }, saleReference), [execute, recoverMutation])
+
   return {
     requestFull,
+    recoverStuck,
     confirmExternal,
     withdrawPending,
     cancelUnpaid,
     requestManualReview,
     busy: pendingAction !== null || requestState.loading || confirmState.loading ||
-      withdrawState.loading || unpaidState.loading || manualState.loading,
+      withdrawState.loading || unpaidState.loading || manualState.loading || recoverState.loading,
     pendingAction,
     mutationError: requestState.error ?? confirmState.error ?? withdrawState.error ??
-      unpaidState.error ?? manualState.error ?? null
+      unpaidState.error ?? manualState.error ?? recoverState.error ?? null
   }
 }

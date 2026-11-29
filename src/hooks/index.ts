@@ -142,6 +142,7 @@ export * from './useGetSalesAmountToday'
 // Commercial dashboard hooks (sales-based, period-filtered)
 export * from './useDashboardSummary'
 export * from './useSalesTrend'
+export * from './useFinancialIndicators'
 export * from './useSalesByCategory'
 export * from './useTopProducts'
 export * from './useRecentOrders'

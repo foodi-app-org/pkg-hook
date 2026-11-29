@@ -105,6 +105,16 @@ export interface WithdrawPendingSaleCancellationInput {
   reason: string
   idempotencyKey: string
 }
+/** Supervisor action for a paid cancellation stuck before its refund was linked (C-01). */
+export interface RecoverStuckSaleCancellationInput {
+  operationId: string
+  reason: string
+}
+export type SaleCancellationRecoveryOutcome = 'LINKED' | 'DISCARDED'
+export interface SaleCancellationRecoveryResult {
+  outcome: SaleCancellationRecoveryOutcome
+  cancellation: SaleCancellationView
+}
 export interface CancelUnpaidOrderInput {
   saleReference: string
   reason: string
@@ -119,6 +129,7 @@ export type SaleCancellationAction =
   | 'withdrawPending'
   | 'cancelUnpaid'
   | 'requestManualReview'
+  | 'recoverStuck'
 export type CancellationNotification = SendNotificationFn
 export type SaleCancellationLedger = RefundSettlementLedger
 

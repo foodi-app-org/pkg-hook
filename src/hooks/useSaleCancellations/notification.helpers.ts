@@ -53,6 +53,17 @@ export function notificationForCancellation(view: SaleCancellationView, action: 
   } : {
     title: 'Revisar pedido', description: 'La operación no pudo verificarse como rechazada.', backgroundColor: 'warning'
   }
+  if (action === 'recoverStuck') {
+    return view.operationPhase === 'WITHDRAWN' ? {
+      title: 'Cancelación descartada',
+      description: 'No se había devuelto dinero. La venta quedó libre para una nueva cancelación.',
+      backgroundColor: 'success'
+    } : {
+      title: 'Cancelación recuperada',
+      description: 'La devolución ya existía y quedó enlazada. No se pagó dos veces.',
+      backgroundColor: 'success'
+    }
+  }
   if (action === 'withdrawPending') return view.operationPhase === 'WITHDRAWN' ? {
     title: 'Solicitud retirada',
     description: 'Se retiró la devolución pendiente. Una devolución ya pagada no puede retirarse.',

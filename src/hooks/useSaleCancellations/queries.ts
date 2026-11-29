@@ -48,6 +48,15 @@ export const WITHDRAW_PENDING_SALE_CANCELLATION = gql`
   }
   ${SALE_CANCELLATION_FIELDS}
 `
+export const RECOVER_STUCK_SALE_CANCELLATION = gql`
+  mutation RecoverStuckSaleCancellation($input: RecoverStuckSaleCancellationInput!) {
+    recoverStuckSaleCancellation(input: $input) {
+      outcome
+      cancellation { ...SaleCancellationFields }
+    }
+  }
+  ${SALE_CANCELLATION_FIELDS}
+`
 export const CANCEL_UNPAID_SALE_ORDER = gql`
   mutation CancelUnpaidSaleOrder($input: CancelUnpaidOrderInput!) {
     cancelUnpaidSaleOrder(input: $input) { ...SaleCancellationFields }

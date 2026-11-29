@@ -7,6 +7,8 @@ const GET_SALES_TREND = gql`
     getDashboardSalesTrend(filter: $filter) {
       granularity
       totalRevenue
+      totalGrossRevenue
+      totalRefunds
       totalOrders
       points { bucket revenue orders }
     }

@@ -24,7 +24,12 @@ const GET_DASHBOARD_SUMMARY = gql`
   query GetDashboardSummary($filter: DashboardFilterInput) {
     getDashboardSummary(filter: $filter) {
       revenue { value previousValue percentageChange trend }
+      grossRevenue { value previousValue percentageChange trend }
+      refunds { value previousValue percentageChange trend }
       orders { value previousValue percentageChange trend }
+      grossOrders { value previousValue percentageChange trend }
+      fullyRefundedOrders { value previousValue percentageChange trend }
+      averageTicket { value previousValue percentageChange trend }
       products { value previousValue percentageChange trend }
       activeCustomers { value previousValue percentageChange trend }
       revenueSparkline
@@ -35,7 +40,8 @@ const GET_DASHBOARD_SUMMARY = gql`
 `
 
 /**
- * Fetches the four top-card KPIs (revenue, orders, products, active customers)
+ * Fetches the four top-card KPIs (net revenue with its gross/refunds breakdown,
+ * orders, products, active customers)
  * with previous-period comparisons and sparklines for the given period.
  *
  * @param filter - Dashboard period/filters. The period is passed to the server.
