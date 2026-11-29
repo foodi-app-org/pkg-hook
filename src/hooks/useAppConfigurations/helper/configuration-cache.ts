@@ -30,6 +30,54 @@ interface ResolvedConfigurationQuery {
   ) | null
 }
 
+interface ListArgs {
+  scope?: ConfigurationScope
+  componentName?: string
+  search?: string
+  offset?: number
+}
+
+const parseListArgs = (storeFieldName: string): ListArgs | null => {
+  const start = storeFieldName.indexOf('(')
+  if (start === -1) return {}
+  try {
+    return JSON.parse(storeFieldName.slice(start + 1, -1)) as ListArgs
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Existing entities update through normalization, but a key saved for the
+ * first time is missing from every cached `getConfigurations` list. Append it
+ * to lists whose arguments match (same scope/component, first page, no search).
+ * @param cache - Apollo cache.
+ * @param configuration - Persisted server configuration.
+ * @returns Nothing.
+ */
+const appendToConfigurationLists = (
+  cache: ApolloCache<unknown>,
+  configuration: AppConfiguration
+): void => {
+  const id = cache.identify({ ...configuration, __typename: 'AppConfiguration' })
+  if (!id) return
+
+  cache.modify({
+    id: 'ROOT_QUERY',
+    fields: {
+      getConfigurations (existing: readonly unknown[] = [], { storeFieldName, readField, toReference }) {
+        const args = parseListArgs(storeFieldName)
+        if (!args || args.scope !== configuration.scope) return existing
+        if (args.componentName && args.componentName !== configuration.componentName) return existing
+        if (args.search || (args.offset ?? 0) > 0) return existing
+        if (existing.some(ref => readField('id', ref as never) === configuration.id)) return existing
+        const ref = toReference(id)
+        return ref ? [...existing, ref] : existing
+      }
+    }
+  })
+}
+
 /**
  * Updates the exact and resolved configuration caches.
  *
@@ -88,6 +136,9 @@ export const writeConfigurationCache = (
       }
     }
   })
+
+  // 2b. Make newly created keys visible in matching list queries.
+  appendToConfigurationLists(cache, configuration)
 
   // 3. Read the current resolved configuration.
   const resolved = cache.readQuery<ResolvedConfigurationQuery>({

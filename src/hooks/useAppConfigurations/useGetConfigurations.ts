@@ -13,6 +13,7 @@ interface Params {
   search?: string
   limit?: number
   offset?: number
+  skip?: boolean
 }
 
 export const useGetConfigurations = ({
@@ -20,7 +21,8 @@ export const useGetConfigurations = ({
   componentName,
   search,
   limit = 100,
-  offset = 0
+  offset = 0,
+  skip = false
 }: Params) => {
   const {
     data,
@@ -36,6 +38,7 @@ export const useGetConfigurations = ({
       limit,
       offset
     },
+    skip,
     fetchPolicy: 'cache-first',
     nextFetchPolicy: 'cache-first'
   })
