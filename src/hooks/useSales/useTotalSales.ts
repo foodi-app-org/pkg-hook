@@ -2,10 +2,11 @@ import { useApolloClient, useQuery } from '@apollo/client'
 
 import { GET_ALL_COUNT_SALES } from './queries'
 
-export const useTotalSales = () => {
+export const useTotalSales = ({ skip = false }: { skip?: boolean } = {}) => {
   const client = useApolloClient()
 
   const { data, loading, error } = useQuery(GET_ALL_COUNT_SALES, {
+    skip,
     fetchPolicy: 'cache-and-network',
     notifyOnNetworkStatusChange: true,
     nextFetchPolicy: 'cache-first',
