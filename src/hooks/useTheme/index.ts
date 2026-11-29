@@ -18,6 +18,8 @@ interface UseThemeOptions {
   cookieExpires?: number
   /** Automatically initialize the theme after the component mounts. */
   autoInit?: boolean
+  /** Preference used when nothing was saved yet (light by default). */
+  defaultPreference?: ThemePreference
 }
 
 interface ThemeChangeDetail {
@@ -65,11 +67,12 @@ export const useTheme = (options: UseThemeOptions = {}) => {
   const {
     cookieName = DEFAULT_COOKIE_NAME,
     cookieExpires = DEFAULT_COOKIE_EXPIRES,
-    autoInit = true
+    autoInit = true,
+    defaultPreference = Theme.LIGHT
   } = options
 
   const [theme, setThemeState] = useState<Theme>(Theme.LIGHT)
-  const [preference, setPreferenceState] = useState<ThemePreference>('system')
+  const [preference, setPreferenceState] = useState<ThemePreference>(defaultPreference)
   const [isInitialized, setIsInitialized] = useState(false)
 
   const applyThemePreference = useCallback((
@@ -120,7 +123,7 @@ export const useTheme = (options: UseThemeOptions = {}) => {
     setTheme(nextTheme)
   }, [setTheme, theme])
 
-  /** Read the saved preference and apply it, or fall back to system preference. */
+  /** Read the saved preference and apply it, or fall back to `defaultPreference` (light). */
   const initTheme = useCallback((): void => {
     let savedPreference: unknown
 
@@ -132,11 +135,22 @@ export const useTheme = (options: UseThemeOptions = {}) => {
 
     const initialPreference = isThemePreference(savedPreference)
       ? savedPreference
-      : 'system'
+      : defaultPreference
 
     applyThemePreference(initialPreference, { persist: false })
     setIsInitialized(true)
-  }, [applyThemePreference, cookieName])
+  }, [applyThemePreference, cookieName, defaultPreference])
+
+  /**
+   * Shows the light theme without touching the saved preference (e.g.
+   * public pages after sign-out). `initTheme` restores the preference.
+   */
+  const forceLightView = useCallback((): void => {
+    if (typeof document === 'undefined') return
+    document.documentElement.setAttribute('data-theme', Theme.LIGHT)
+    document.documentElement.style.colorScheme = Theme.LIGHT
+    setThemeState(Theme.LIGHT)
+  }, [])
 
   // Automatically initialize once on mount; callers can opt out and call initTheme themselves.
   useEffect(() => {
@@ -210,6 +224,8 @@ export const useTheme = (options: UseThemeOptions = {}) => {
     toggleTheme,
     /** Manually initializes the theme. Useful when `autoInit` is false. */
     initTheme,
+    // Light view for public pages, keeping the saved preference.
+    forceLightView,
     /** Explicitly returns control of the theme to the operating system. */
     useSystemTheme: () => setTheme('system')
   }

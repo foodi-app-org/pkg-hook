@@ -1,4 +1,4 @@
-import { gql, useQuery } from '@apollo/client'
+import { gql, useQuery, useSubscription } from '@apollo/client'
 import { useCallback, useMemo } from 'react'
 
 export type PermissionAction = 'read' | 'create' | 'update' | 'delete' | 'approve' | 'cancel' | 'export'
@@ -143,4 +143,54 @@ export const useRbacPermissionCatalog = ({ skip = false }: { skip?: boolean } = 
   const views = useMemo(() => catalog?.views ?? [], [catalog])
   const operations = useMemo(() => indexOperationPolicies(catalog?.operations ?? []), [catalog])
   return { catalog, views, operations, loading, error, refetch }
+}
+
+export interface AccessChangedEvent {
+  idStore: string
+  /** REVOKED: end the session now. CHANGED: reload permissions. */
+  kind: 'REVOKED' | 'CHANGED'
+  reason: string
+  message: string
+  at: string
+}
+
+export const ACCESS_CHANGED_SUBSCRIPTION = gql`
+  subscription accessChanged($storeId: String!) {
+    accessChanged(storeId: $storeId) { idStore kind reason message at }
+  }
+`
+
+export const GET_MY_ACCESS_STATUS = gql`
+  query myAccessStatus { myAccessStatus }
+`
+
+/**
+ * Listens to membership changes of the session user in the active store
+ * (suspended, removed, role changed) over the backend WebSocket.
+ */
+export const useAccessRealtime = ({
+  idStore,
+  onEvent
+}: {
+  idStore?: string | null
+  onEvent: (event: AccessChangedEvent) => void
+}) => {
+  useSubscription<{ accessChanged: AccessChangedEvent }>(ACCESS_CHANGED_SUBSCRIPTION, {
+    skip: !idStore,
+    variables: { storeId: idStore ?? '' },
+    context: { clientName: 'BACKEND_REALTIME' },
+    shouldResubscribe: true,
+    onData: ({ data }) => {
+      const event = data.data?.accessChanged
+      if (event && event.idStore === idStore) onEvent(event)
+    }
+  })
+}
+
+export const useMyAccessStatus = ({ skip = false }: { skip?: boolean } = {}) => {
+  const { data, loading, refetch } = useQuery<{ myAccessStatus: string }>(GET_MY_ACCESS_STATUS, {
+    skip,
+    fetchPolicy: 'network-only'
+  })
+  return { status: data?.myAccessStatus ?? null, loading, refetch }
 }
