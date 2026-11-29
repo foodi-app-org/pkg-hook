@@ -9,11 +9,11 @@ export interface SessionPaymentPolicy {
   methodIds: string[]
 }
 
-interface QueryData {
+export interface SessionPaymentPolicyQueryData {
   getSessionPaymentPolicy: SessionPaymentPolicy
 }
 
-interface QueryVariables {
+export interface SessionPaymentPolicyQueryVariables {
   sessionId: string
 }
 
@@ -46,7 +46,7 @@ export function useCashSessionPaymentPolicy({
   const id = typeof sessionId === 'string' ? sessionId.trim() : ''
   const active = Boolean(enabled && id)
 
-  const query = useQuery<QueryData, QueryVariables>(GET_SESSION_PAYMENT_POLICY, {
+  const query = useQuery<SessionPaymentPolicyQueryData, SessionPaymentPolicyQueryVariables>(GET_SESSION_PAYMENT_POLICY, {
     variables: { sessionId: id },
     skip: !active,
     fetchPolicy: 'network-only',
