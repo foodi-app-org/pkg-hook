@@ -45,6 +45,7 @@ export * from './useStatusOpenStore'
 export * from './usePushNotificationOrder'
 export * from './newStoreOrderSubscription'
 export * from './useTableSessions'
+export * from './useInventoryAvailability'
 export * from './useChatRoomSubscription'
 export * from './useScheduleData'
 export * from './useGetMessagesToRoom'
@@ -195,6 +196,4 @@ export * from './useSaleCancellations'
 export * from './useMoveOrderOnBoard'
 export * from './useOrderWorkflow'
 export * from './useOrderBoardHistory'
-
-
-
+export { cartToTableItems, tableSessionToCart } from './useSales/helpers/table-session-cart.utils'

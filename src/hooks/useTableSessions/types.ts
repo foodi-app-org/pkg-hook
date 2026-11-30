@@ -55,12 +55,16 @@ export interface FloorTable {
   tableState: number
   status: TableOperationalStatus
   session: TableSession | null
+  /** Saved floor-plan arrangement (meters/radians); null = automatic layout. */
+  layout?: FloorLayout | null
 }
 
 export interface TableSessionResult {
   success: boolean
   message: string
   code?: string | null
+  /** e.g. TABLE_STOCK_UNAVAILABLE: { unitType, unitId, name, requested, available, onHand, reserved } */
+  details?: Record<string, unknown> | null
   session?: TableSession | null
 }
 
@@ -75,3 +79,6 @@ export interface TableActivityEvent {
   occurredAt: string
   actorId?: string | null
 }
+
+export interface ChairPlacement { x: number; z: number; rotation: number }
+export interface FloorLayout { x: number; z: number; rotation: number; chairs: ChairPlacement[] | null }

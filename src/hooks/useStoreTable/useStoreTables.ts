@@ -9,7 +9,7 @@ import { STORE_TABLES_QUERY } from './queries' // Ajusta la ruta a tu archivo de
  * @returns {Object} - Object containing tables data, loading state, and error.
  */
 export const useStoreTables = () => {
-  const { data, loading, error } = useQuery(STORE_TABLES_QUERY)
+  const { data, loading, error, refetch } = useQuery(STORE_TABLES_QUERY)
 
-  return [data, { loading, error }]
+  return [data, { loading, error, refetch }]
 }

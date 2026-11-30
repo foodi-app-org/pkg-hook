@@ -1,4 +1,4 @@
-import { tableSessionToCart } from './table-session-cart.utils'
+import { cartToTableItems, tableSessionToCart } from './table-session-cart.utils'
 
 describe('tableSessionToCart', () => {
   it('agrupa por producto, suma extras por exPid e ignora anulados', () => {
@@ -12,7 +12,7 @@ describe('tableSessionToCart', () => {
     expect(cart).toHaveLength(1)
     expect(cart[0]).toMatchObject({
       pId: 'burger', ProQuantity: 3, ProPrice: 21000, unitPrice: 7000, comment: 'sin cebolla · bien asada', fromTableSession: true,
-      dataExtra: [{ exPid: 'cheese', quantity: 3, extraPrice: 1000, newExtraPrice: 3000 }]
+      dataExtra: [{ pId: 'burger', exPid: 'cheese', exState: 1, extraName: 'Queso', quantity: 3, extraPrice: 1000, newExtraPrice: 3000 }]
     })
   })
 
@@ -21,3 +21,14 @@ describe('tableSessionToCart', () => {
     expect(soda.ProPrice).toBe(10501.5)
   })
 })
+
+describe('cartToTableItems', () => {
+  it('envía solo extras y opcionales seleccionados, con la observación', () => {
+    const items = cartToTableItems([
+      { pId: 'burger', ProQuantity: 2, comment: ' sin cebolla ', dataExtra: [{ exPid: 'cheese', quantity: 1 }, { exPid: 'bacon', quantity: 0 }], dataOptional: [] },
+      { pId: 'soda', ProQuantity: 0 }
+    ])
+    expect(items).toEqual([{ pId: 'burger', quantity: 2, extras: [{ exPid: 'cheese', quantity: 1 }], optionals: [], comment: 'sin cebolla' }])
+  })
+})
+

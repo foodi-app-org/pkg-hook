@@ -6,6 +6,7 @@ import { useCashPOS, SALE_PAYMENT_EVIDENCE, useCashSessionPaymentPolicy } from '
 import { verifyPhysicalCheckout } from '../useCashManagement/checkout'
 import { REGISTER_SALE_WITH_CASH } from './cash-sale.mutation'
 import { type TableSessionCartItem, tableSessionToCart } from './helpers/table-session-cart.utils'
+import { sellableStock } from './helpers/sellable-stock.utils'
 import { buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
 import {
   useApolloClient,
@@ -1047,7 +1048,7 @@ export const useSales = ({
       // is an early, friendly block that mirrors that rule.
       const current = dataExtra.find((p) => { return p.exPid === exPid })
       const managesStock = Boolean(current?.manageStock)
-      const available = Number(current?.stock ?? 0)
+      const available = sellableStock(current)
       const selected = Number(current?.quantity ?? 0)
       if (managesStock && selected >= available) {
         sendNotification({
@@ -1555,7 +1556,7 @@ export const useSales = ({
           mutationData?.registerSalesStore?.success
         )
         if (!wasSuccessful) return
-        updateStockCacheAfterSale(cache, soldProducts)
+        updateStockCacheAfterSale(cache, soldProducts, { fromTableSession: Boolean(values?.tableSessionId) })
       }
     })
       .then((response) => {

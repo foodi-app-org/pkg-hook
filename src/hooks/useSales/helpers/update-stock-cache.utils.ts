@@ -170,15 +170,43 @@ const applyExtraStock = (
  * @param cache Caché de Apollo (desde update() de la mutación).
  * @param cartProducts Productos del carrito que se acaban de vender.
  */
+/**
+ * Normalized catalog units (ProductFood:<pId>, ExtProductFood:<exPid>): patches the
+ * entity itself. A direct sale lowers on hand and available; charging a table tab
+ * lowers on hand and committed (those units were already set aside, so available
+ * does not change). The realtime availability event confirms it right after.
+ * @param cache - Apollo cache.
+ * @param consumption - Units sold per product/extra.
+ * @param fromTableSession - The sale charged an open table tab.
+ */
+const applyNormalizedStock = (cache: ApolloCache<any>, consumption: StockConsumption, fromTableSession: boolean): void => {
+  const patch = (id: string | undefined, consumed: number): void => {
+    if (!id) return
+    cache.modify({
+      id,
+      fields: {
+        stock: (current: unknown, { readField }) => readField('manageStock') === false ? current : subtractStock(current, consumed),
+        availableStock: (current: unknown, { readField }) =>
+          fromTableSession || readField('manageStock') === false ? current : subtractStock(current, consumed),
+        reservedStock: (current: unknown) => fromTableSession ? subtractStock(current, consumed) : current
+      }
+    })
+  }
+  consumption.products.forEach((consumed, pId) => patch(cache.identify({ __typename: 'ProductFood', pId }), consumed))
+  consumption.extras.forEach((consumed, exPid) => patch(cache.identify({ __typename: 'ExtProductFood', exPid }), consumed))
+}
+
 export const updateStockCacheAfterSale = (
   cache: ApolloCache<any>,
-  cartProducts: Product[] | undefined | null
+  cartProducts: Product[] | undefined | null,
+  options: { fromTableSession?: boolean } = {}
 ): void => {
   const consumption = computeStockConsumption(cartProducts)
 
   if (consumption.products.size === 0 && consumption.extras.size === 0) {
     return
   }
+  applyNormalizedStock(cache, consumption, options.fromTableSession === true)
 
   cache.modify({
     fields: {

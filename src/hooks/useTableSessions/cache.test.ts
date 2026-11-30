@@ -12,7 +12,7 @@ const session = (overrides: Partial<TableSession> = {}): TableSession => ({
   consumedTotal: '7000.00', paidTotal: '0.00', pendingTotal: '7000.00', items: [], ...overrides
 })
 const table = (tableId: string, overrides: Partial<FloorTable> = {}): FloorTable => ({
-  __typename: 'FloorTable', tableId, tableName: tableId, seats: 4, section: 'Salón', tableState: 1, status: 'AVAILABLE', session: null, ...overrides
+  __typename: 'FloorTable', tableId, tableName: tableId, seats: 4, section: 'Salón', tableState: 1, status: 'AVAILABLE', layout: null, session: null, ...overrides
 })
 
 const setup = () => {

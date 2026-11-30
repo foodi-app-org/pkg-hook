@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { applySessionToFloor } from './cache'
 import {
-  ADD_TABLE_SESSION_ITEMS, CANCEL_TABLE_SESSION, OPEN_TABLE_SESSION, REOPEN_TABLE_SESSION, REPRICE_TABLE_SESSION, REQUEST_TABLE_BILL, TABLE_ACTIVITY,
+  ADD_TABLE_SESSION_ITEMS, CANCEL_TABLE_SESSION, OPEN_TABLE_SESSION, PRINT_TABLE_BILL, PRINT_TABLE_ORDER, REOPEN_TABLE_SESSION, REPRICE_TABLE_SESSION, REQUEST_TABLE_BILL, TABLE_ACTIVITY,
   TABLE_FLOOR, TABLE_SESSION, TABLE_SESSION_HISTORY, TRANSFER_TABLE_SESSION, UPDATE_TABLE_SESSION, VOID_TABLE_SESSION_ITEM
 } from './queries'
 
@@ -12,6 +12,7 @@ import type { FloorTable, TableActivityEvent, TableSession, TableSessionResult }
 export * from './types'
 export { applySessionToFloor, derivedStatus } from './cache'
 export * from './queries'
+export { useSaveFloorLayout } from './useSaveFloorLayout'
 
 /**
  * Unique per call: the backend applies a retried request once (idempotency).
@@ -96,6 +97,8 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
   const [transferMutation] = useMutation<{ transferTableSession: TableSessionResult }>(TRANSFER_TABLE_SESSION)
   const [cancelMutation] = useMutation<{ cancelTableSession: TableSessionResult }>(CANCEL_TABLE_SESSION)
   const [repriceMutation] = useMutation<{ repriceTableSession: TableSessionResult }>(REPRICE_TABLE_SESSION)
+  const [printBillMutation] = useMutation<{ printTableBill: { success: boolean; message?: string | null } }>(PRINT_TABLE_BILL)
+  const [printOrderMutation] = useMutation<{ printTableOrder: { success: boolean; message?: string | null } }>(PRINT_TABLE_ORDER)
 
   const run = useCallback(async (
     action: string,
@@ -188,7 +191,33 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
     run('reprice', input.sessionId, async () => (await repriceMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.repriceTableSession,
       { sessionId: input.sessionId, successMessage: 'Precios actualizados' }), [repriceMutation, run])
 
-  return { open, addItems, voidItem, update, requestBill, reopen, transfer, cancel, reprice, pending }
+  /** Thermal printing (pre-bill / kitchen order); does not change the tab. */
+  const printDocument = useCallback(async (key: string, execute: () => Promise<{ success: boolean; message?: string | null } | undefined>): Promise<boolean> => {
+    if (inflight.current.has(key)) return false
+    inflight.current.add(key)
+    setPending(state => ({ ...state, [key.split(':')[0]]: true }))
+    try {
+      const result = await execute()
+      sendNotification?.({ title: 'Impresión', description: result?.message ?? 'Sin respuesta de la impresora', backgroundColor: result?.success === true ? 'success' : 'warning' })
+
+      return result?.success === true
+    } catch (error) {
+      sendNotification?.({ title: 'Impresión', description: error instanceof Error ? error.message : 'No fue posible imprimir', backgroundColor: 'error' })
+
+      return false
+    } finally {
+      inflight.current.delete(key)
+      setPending(state => ({ ...state, [key.split(':')[0]]: false }))
+    }
+  }, [sendNotification])
+
+  const printBill = useCallback((sessionId: string) =>
+    printDocument(`printBill:${sessionId}`, async () => (await printBillMutation({ variables: { sessionId } })).data?.printTableBill), [printBillMutation, printDocument])
+
+  const printOrder = useCallback((sessionId: string, orderNumber: number) =>
+    printDocument(`printOrder:${sessionId}:${orderNumber}`, async () => (await printOrderMutation({ variables: { sessionId, orderNumber } })).data?.printTableOrder), [printOrderMutation, printDocument])
+
+  return { open, addItems, voidItem, update, requestBill, reopen, transfer, cancel, reprice, printBill, printOrder, pending }
 }
 
 const MAX_SEEN = 500
@@ -267,7 +296,15 @@ export const useTableActivity = ({ storeId, skip = false, onEvent }: { storeId?:
           const event = data?.tableActivity
           if (event && event.storeId === storeId) void handleRef.current(event)
         },
-        error: () => schedule(),
+        error: (error: unknown) => {
+          // No permission / wrong store: a retry cannot fix it.
+          if (/FORBIDDEN|TENANT_ACCESS_DENIED|INVALID_TENANT/i.test(JSON.stringify(error ?? {}) + String((error as Error)?.message ?? ''))) {
+            disposed = true
+            setStatus('idle')
+            return
+          }
+          schedule()
+        },
         complete: () => schedule()
       })
     }

@@ -3,6 +3,7 @@ import { SalesReducerAction, SalesState } from '../types'
 
 import { isStockInsufficient } from './isStockInsufficient'
 import { recalculateCounter } from './recalculateCounter.utils'
+import { sellableStock } from './sellable-stock.utils'
 
 import type { Product, SendNotificationFn } from 'typesdefs'
 
@@ -44,12 +45,15 @@ export const addToCartFunc = ({
     ProDescuento
   } = payload
 
-  // Validate basic stock
-  if (stock === 0) {
+  // Validate basic stock (what is still for sale: on hand − committed to open tabs)
+  const sellable = sellableStock(payload)
+  if (sellable === 0 && stock !== undefined) {
     sendNotification({
       title: 'Sin stock',
       backgroundColor: 'warning',
-      description: 'Producto sin stock disponible en tu inventario'
+      description: Number((payload as { reservedStock?: unknown }).reservedStock ?? 0) > 0
+        ? `No hay unidades disponibles: ${Number((payload as { reservedStock?: unknown }).reservedStock)} están comprometidas en pedidos de mesas.`
+        : 'Producto sin stock disponible en tu inventario'
     })
     return state
   }
@@ -61,7 +65,7 @@ export const addToCartFunc = ({
 
   // Check stock handling rules
   const currentQty = productExist?.ProQuantity ?? 0
-  if (product.manageStock && isStockInsufficient(currentQty, product.stock)) {
+  if (product.manageStock && isStockInsufficient(currentQty, sellableStock(product))) {
     sendAlertStock(stock)
     return state
   }
@@ -96,7 +100,8 @@ export const addToCartFunc = ({
       ProDescription,
       ProImage,
       ProPrice,
-      stock,
+      // Increments are limited by what was sellable when added (server re-validates).
+      stock: sellable,
       ProDescuento,
       ProQuantity: 1,
       oldQuantity: 1,

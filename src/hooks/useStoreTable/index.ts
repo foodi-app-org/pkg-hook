@@ -1,2 +1,2 @@
-export * from './useStoreTableCreate'
 export * from './useStoreTables'
+export * from './useStoreTableManager'

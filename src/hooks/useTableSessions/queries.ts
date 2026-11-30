@@ -54,8 +54,15 @@ export const TABLE_FLOOR = gql`
       section
       tableState
       status
+      layout
       session { ...TableSessionFields }
     }
+  }
+`
+
+export const SAVE_FLOOR_LAYOUT = gql`
+  mutation saveFloorLayout($tables: [FloorLayoutInput!]!) {
+    saveFloorLayout(tables: $tables) { success message code saved }
   }
 `
 
@@ -80,6 +87,7 @@ const result = (name: string, inputType: string) => gql`
       success
       message
       code
+      details
       session { ...TableSessionFields }
     }
   }
@@ -108,5 +116,17 @@ export const TABLE_ACTIVITY = gql`
       occurredAt
       actorId
     }
+  }
+`
+
+export const PRINT_TABLE_BILL = gql`
+  mutation printTableBill($sessionId: ID!) {
+    printTableBill(sessionId: $sessionId) { success message }
+  }
+`
+
+export const PRINT_TABLE_ORDER = gql`
+  mutation printTableOrder($sessionId: ID!, $orderNumber: Int!) {
+    printTableOrder(sessionId: $sessionId, orderNumber: $orderNumber) { success message }
   }
 `

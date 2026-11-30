@@ -120,6 +120,10 @@ query productFoodsAll(
       colorId #Color
       stock
       manageStock
+      # On hand − committed to open table tabs (what can still be sold).
+      reservedStock
+      availableStock
+      shortageStock
       carProId #Categoria a la cual pertenece el producto
       caId
       cId #Country
@@ -876,6 +880,9 @@ export const GET_ALL_EXTRA_PRODUCT = gql`
       extraPrice
       manageStock
       stock
+      # On hand − committed to open table tabs (sellable).
+      reservedStock
+      availableStock
       state
       createdAt
       updatedAt

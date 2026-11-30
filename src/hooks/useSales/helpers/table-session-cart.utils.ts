@@ -1,3 +1,5 @@
+import { filterSelectedOptionals } from './selected-optionals.utils'
+
 /**
  * Turns the ACTIVE items of a table session (open tab) into POS cart products.
  *
@@ -30,7 +32,8 @@ export interface TableSessionCartProduct {
   editing: false
   manageStock: false
   comment: string
-  dataExtra: Array<{ exPid: string; extraName: string; extraPrice: number; quantity: number; newExtraPrice: number }>
+  /** Same shape the POS sends for a selected extra (validated by the sale: pId and exState are required). */
+  dataExtra: Array<{ pId: string; exPid: string; exState: number; extraName: string; extraPrice: number; quantity: number; newExtraPrice: number }>
   dataOptional: unknown[]
   /** Marks the line as coming from a table tab (the UI can lock edits). */
   fromTableSession: true
@@ -81,7 +84,8 @@ export const tableSessionToCart = (items: readonly TableSessionCartItem[]): Tabl
         existing.newExtraPrice = Math.round(existing.extraPrice * existing.quantity * 100) / 100
       } else {
         current.dataExtra.push({
-          exPid: extra.exPid, extraName: extra.name, extraPrice, quantity: extra.quantity,
+          // The extra belongs to this product and is active (it was validated against the catalog when ordered).
+          pId: item.pId, exPid: extra.exPid, exState: 1, extraName: extra.name, extraPrice, quantity: extra.quantity,
           newExtraPrice: Math.round(extraPrice * extra.quantity * 100) / 100
         })
       }
@@ -92,3 +96,33 @@ export const tableSessionToCart = (items: readonly TableSessionCartItem[]): Tabl
 
   return [...byProduct.values()]
 }
+
+/**
+ * The inverse: POS cart products → items of a table order (addTableSessionItems).
+ * Only selected extras (quantity ≥ 1) and selected optionals travel, exactly as the
+ * sale payload does, so charging the tab later reproduces the same lines.
+ * @param products - Cart products of the POS.
+ * @returns Items ready for addTableSessionItems.
+ */
+export const cartToTableItems = (products: ReadonlyArray<{
+  pId?: unknown
+  ProQuantity?: unknown
+  comment?: unknown
+  dataExtra?: Array<{ exPid?: unknown; quantity?: unknown }> | null
+  dataOptional?: unknown
+}>): Array<{ pId: string; quantity: number; extras: Array<{ exPid: string; quantity: number }>; optionals: unknown[]; comment?: string }> =>
+  products
+    .filter(product => typeof product?.pId === 'string' && Number(product.ProQuantity) >= 1)
+    .map(product => {
+      const comment = typeof product.comment === 'string' ? product.comment.trim() : ''
+
+      return {
+        pId: String(product.pId),
+        quantity: Math.trunc(Number(product.ProQuantity)),
+        extras: (Array.isArray(product.dataExtra) ? product.dataExtra : [])
+          .filter(extra => typeof extra?.exPid === 'string' && Number(extra.quantity) >= 1)
+          .map(extra => ({ exPid: String(extra.exPid), quantity: Math.trunc(Number(extra.quantity)) })),
+        optionals: filterSelectedOptionals(product.dataOptional as never) ?? [],
+        ...(comment !== '' ? { comment } : {})
+      }
+    })
