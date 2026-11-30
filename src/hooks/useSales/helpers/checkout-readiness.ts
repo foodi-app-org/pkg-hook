@@ -6,7 +6,9 @@ const KINDS: readonly FinancialKind[] = ['CASH', 'CARD', 'BANK_TRANSFER', 'DIGIT
 export type PaymentChoice = { id: string; name: string; icon: string }
 
 
-export function resolveFinancialMethod(methods: readonly FinancialMethod[], selectedId: unknown) {
+export function resolveFinancialMethod(methods: readonly FinancialMethod[] | null | undefined, selectedId: unknown) {
+  // The catalog can be null when the role cannot read it (or before it loads).
+  methods = Array.isArray(methods) ? methods : []
   const id = typeof selectedId === 'string' ? selectedId : ''
   if (!id) return { kind: undefined, issue: 'Selecciona un medio de pago.' }
   const matches = methods.filter(m => m.payId === id)
@@ -22,7 +24,9 @@ export function resolveFinancialMethod(methods: readonly FinancialMethod[], sele
  * @param financial
  * @param controlled
  */
-export function paymentChoices(legacy: readonly {payId?: string | null;name?: string | null;icon?: string | null}[], financial: readonly FinancialMethod[], controlled: boolean): PaymentChoice[] {
+export function paymentChoices(legacy: readonly {payId?: string | null;name?: string | null;icon?: string | null}[] | null | undefined, financial: readonly FinancialMethod[] | null | undefined, controlled: boolean): PaymentChoice[] {
+  legacy = Array.isArray(legacy) ? legacy : []
+  financial = Array.isArray(financial) ? financial : []
   if (!controlled) return legacy.filter(m => Boolean(m.payId)).map(m => ({id:m.payId!, name:m.name ?? '', icon:m.icon ?? ''}))
   // Legacy catalog is only decoration. Never determines payment validity.
   return financial.filter(m=>m.state==='active').map(m=>({id:m.payId,name:m.name,icon:legacy.find(x=>x.payId===m.payId)?.icon || 'IconSales'}))

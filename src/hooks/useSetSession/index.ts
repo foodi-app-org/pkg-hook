@@ -23,11 +23,14 @@ export const useSetSession = () => {
 
           const formattedDomain = incomingDomain || domain
 
+          // HTTPS-only only when the app is served over https: browsers drop
+          // `secure` cookies on http:// (closed POS deployments on the LAN).
+          const secure = globalThis.window?.location?.protocol === 'https:'
           await Cookies.set(name, value, {
             domain: formattedDomain,
             path: '/',
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+            secure,
+            sameSite: secure ? 'none' : 'lax',
             expires: expirationTime
           })
         }

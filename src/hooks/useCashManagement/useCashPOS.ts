@@ -33,8 +33,8 @@ export function useCashPOS(storeId:string,enabled=true,_poll=false){
     const catalog=readable&&(full||topics.has('CATALOG'))
     const readSession=readable&&Boolean(registerId)&&(full||topics.has('SESSION')||topics.has('CATALOG'))
     const [registers,methods,session]=await Promise.all([
-     !readable?EMPTY_REGISTERS:catalog?query<{getCashRegisters:CashRegister[]}>(Q.CASH_REGISTERS).then(x=>x.getCashRegisters):previous.registers,
-     !readable?EMPTY_METHODS:catalog?query<{getFinancialPaymentMethods:FinancialMethod[]}>(Q.FINANCIAL_PAYMENT_METHODS).then(x=>x.getFinancialPaymentMethods):previous.methods,
+     !readable?EMPTY_REGISTERS:catalog?query<{getCashRegisters:CashRegister[]}>(Q.CASH_REGISTERS).then(x=>x.getCashRegisters??EMPTY_REGISTERS):previous.registers,
+     !readable?EMPTY_METHODS:catalog?query<{getFinancialPaymentMethods:FinancialMethod[]}>(Q.FINANCIAL_PAYMENT_METHODS).then(x=>x.getFinancialPaymentMethods??EMPTY_METHODS):previous.methods,
      !readable||!registerId?null:readSession?query<{getCurrentCashSession:CashPOSSession|null}>(POS_SESSION,{registerId}).then(x=>x.getCurrentCashSession):previous.session
     ])
     if(!control.alive||scope.current!==store||!control.connected||rev!==control.revision)continue

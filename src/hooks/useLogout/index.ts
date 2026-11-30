@@ -91,6 +91,16 @@ export const useLogout = ({
     }
   }
 
+  const clearApolloCache = async (): Promise<void> => {
+    try {
+      await client?.clearStore()
+    } catch (err) {
+      if (process.env.NODE_ENV !== 'production') {
+        console.error('Error clearing Apollo cache:', err)
+      }
+    }
+  }
+
   /**
    * Remove all known session cookies. Throws if any removal fails.
    */
@@ -105,6 +115,9 @@ export const useLogout = ({
     // Las órdenes en espera (pos_pending_orders) viven en cookie y no deben
     // sobrevivir a la sesión del operador: se eliminan en cada cierre de sesión.
     clearPendingOrdersStorage()
+    // Cached queries (configurations, access, orders…) belong to this user:
+    // drop them in every logout path, not only the redirecting one.
+    await clearApolloCache()
   }
 
   /**
@@ -169,18 +182,7 @@ export const useLogout = ({
       Cookies.remove('session')
       clearPendingOrdersStorage()
 
-      // Clear Apollo Client cache if present
-      try {
-        // clearStore returns a promise
-
-        client?.clearStore()
-      } catch (err) {
-        // ignore cache clear errors, but log in dev
-        if (process.env.NODE_ENV !== 'production') {
-
-          console.error('Error clearing Apollo cache:', err)
-        }
-      }
+      await clearApolloCache()
 
       setLoading(false)
       // Trigger third-party/sign-out helper (e.g., next-auth). We await to catch errors.

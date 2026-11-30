@@ -1,18 +1,34 @@
-import { useQuery } from '@apollo/client'
+import { useQuery, type WatchQueryFetchPolicy } from '@apollo/client'
 
 import {
   GET_CONFIGURATION_EVENTS
 } from './graphql/queries'
 import {
-  ConfigurationIdentity
+  ConfigurationEvent,
+  ConfigurationScope
 } from './types/configuration.types'
 
-export const useGetConfigurationEvents = (
-  input: ConfigurationIdentity & {
-    limit?: number
-    offset?: number
-  }
-) => {
+interface Params {
+  scope: ConfigurationScope
+  /** Omit to list every component of the scope. */
+  componentName?: string
+  /** Omit to list every key of the component. */
+  key?: string
+  limit?: number
+  offset?: number
+  skip?: boolean
+  fetchPolicy?: WatchQueryFetchPolicy
+}
+
+export const useGetConfigurationEvents = ({
+  scope,
+  componentName,
+  key,
+  limit = 50,
+  offset = 0,
+  skip = false,
+  fetchPolicy = 'cache-first'
+}: Params) => {
   const {
     data,
     loading,
@@ -22,17 +38,20 @@ export const useGetConfigurationEvents = (
     GET_CONFIGURATION_EVENTS,
     {
       variables: {
-        ...input,
-        limit: input.limit ?? 50,
-        offset: input.offset ?? 0
+        scope,
+        componentName,
+        key,
+        limit,
+        offset
       },
-      fetchPolicy: 'cache-first',
+      skip,
+      fetchPolicy,
       nextFetchPolicy: 'cache-first'
     }
   )
 
   return {
-    events: data?.getConfigurationEvents ?? [],
+    events: (data?.getConfigurationEvents ?? []) as ConfigurationEvent[],
     loading,
     error,
     refetch

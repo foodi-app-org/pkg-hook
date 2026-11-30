@@ -1,4 +1,4 @@
-import { useQuery } from '@apollo/client'
+import { useQuery, type WatchQueryFetchPolicy } from '@apollo/client'
 
 import {
   GET_CONFIGURATIONS
@@ -14,6 +14,11 @@ interface Params {
   limit?: number
   offset?: number
   skip?: boolean
+  /**
+   * The cache key is not per user/store. Personal screens should pass
+   * 'cache-and-network' so a stale entry is always revalidated.
+   */
+  fetchPolicy?: WatchQueryFetchPolicy
 }
 
 export const useGetConfigurations = ({
@@ -22,7 +27,8 @@ export const useGetConfigurations = ({
   search,
   limit = 100,
   offset = 0,
-  skip = false
+  skip = false,
+  fetchPolicy = 'cache-first'
 }: Params) => {
   const {
     data,
@@ -39,7 +45,7 @@ export const useGetConfigurations = ({
       offset
     },
     skip,
-    fetchPolicy: 'cache-first',
+    fetchPolicy,
     nextFetchPolicy: 'cache-first'
   })
 

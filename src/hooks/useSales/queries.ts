@@ -261,6 +261,8 @@ export const GET_ONE_SALE = gql`
         discountAmount
         netTotal
         settlement { state refundPending originalMinor confirmedRefundMinor pendingRefundMinor netMinor returnedUnits lastRefundAt }
+        boardColumnId
+        itemsCount
         valueDelivery
         tip
         unidProducts

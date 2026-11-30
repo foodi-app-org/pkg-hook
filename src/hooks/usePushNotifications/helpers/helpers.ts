@@ -89,10 +89,58 @@ export async function createNotificationSubscription(): Promise<PushSubscription
 
   if (existingSubscription) return existingSubscription
 
-  return registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-  })
+  try {
+    return await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+    })
+  } catch (cause) {
+    throw await toSubscribeError(cause)
+  }
+}
+
+type BraveNavigator = Navigator & { brave?: { isBrave?: () => Promise<boolean> } }
+
+/** Brave ships with Google's push service (FCM) disabled; Chromium then aborts every subscribe. */
+export async function isBraveBrowser(): Promise<boolean> {
+  try {
+    const brave = (navigator as BraveNavigator).brave
+    return Boolean(brave && (await brave.isBrave?.()) !== false)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Turns the browser's opaque subscribe failures into actionable messages.
+ * - AbortError "push service error": the browser could not reach its push
+ *   service (Brave default, FCM blocked by network/VPN/adblock).
+ * - InvalidAccessError: malformed NEXT_PUBLIC_VAPID_PUBLIC_KEY.
+ * - InvalidStateError: a previous subscription was made with another key.
+ */
+async function toSubscribeError(cause: unknown): Promise<Error> {
+  const name = cause instanceof Error || cause instanceof DOMException ? cause.name : ''
+
+  if (name === 'AbortError') {
+    if (await isBraveBrowser()) {
+      return new Error(
+        'Brave bloquea las notificaciones push por defecto. Abre brave://settings/privacy, activa "Usar los servicios de Google para mensajería push", reinicia el navegador y vuelve a intentarlo.'
+      )
+    }
+    return new Error(
+      'El navegador no pudo conectarse a su servicio de notificaciones. Revisa tu conexión, VPN o bloqueador de anuncios y vuelve a intentarlo.'
+    )
+  }
+
+  if (name === 'InvalidAccessError') {
+    return new Error('La clave pública VAPID configurada no es válida (NEXT_PUBLIC_VAPID_PUBLIC_KEY).')
+  }
+
+  if (name === 'InvalidStateError') {
+    return new Error('Este dispositivo tiene una suscripción anterior con otra clave. Borra los datos del sitio y vuelve a activarlas.')
+  }
+
+  return cause instanceof Error ? cause : new Error(String(cause))
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {

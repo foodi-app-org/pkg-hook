@@ -65,5 +65,5 @@ export function usePrintSaleTicket(
     loading,
     data: data?.printSaleTicket,
     error
-  }]
+  }] as const
 }
