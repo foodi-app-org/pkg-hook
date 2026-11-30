@@ -1,4 +1,4 @@
-import { useMutation } from '@apollo/client'
+import { type ApolloCache, type Reference, useMutation } from '@apollo/client'
 import {
   useRef,
   useState
@@ -21,6 +21,30 @@ export * from './queries'
 type UseImageStoreProps = {
   idStore?: string
   sendNotification?: SendNotificationFn
+}
+
+/**
+ * Writes the store logo (`Store.Image`, a file name) into every cached `getStore`
+ * result, so every view that shows the logo (side menu, banner) updates at once.
+ * @param cache - Apollo cache.
+ * @param image - New file name, or '' when the logo was removed.
+ */
+const writeStoreImage = (cache: ApolloCache<unknown>, image: string): void => {
+  const refs: Reference[] = []
+  cache.modify({
+    fields: {
+      getStore (existing: unknown, { isReference }) {
+        if (isReference(existing)) {
+          refs.push(existing)
+          return existing
+        }
+        return existing != null && typeof existing === 'object' ? { ...(existing as Record<string, unknown>), Image: image } : existing
+      }
+    }
+  })
+  for (const ref of refs) {
+    cache.modify({ id: cache.identify(ref), fields: { Image: () => image } })
+  }
 }
 
 export const useImageStore = ({
@@ -94,14 +118,8 @@ export const useImageStore = ({
       })
       setPreviewImgLogo(initialStateLogo)
     },
-    update (cache) {
-      cache.modify({
-        fields: {
-          getStore (dataOld = {}) {
-            return cache.writeQuery({ query: GET_ONE_STORE, data: dataOld })
-          }
-        }
-      })
+    update (cache, { data }) {
+      if (data?.deleteALogoStore?.success === true) writeStoreImage(cache, '')
     }
   })
   //   HANDLESS
@@ -166,7 +184,12 @@ export const useImageStore = ({
     const file = files[0]
 
     const result = await registerLogo({
-      variables: { logo: file, idStore }
+      variables: { logo: file, idStore },
+      // The side menu and every other view read Store.Image from the cache: update it now.
+      update (cache, { data }) {
+        const uploaded = data?.registerLogo
+        if (uploaded?.success === true && typeof uploaded.data === 'string' && uploaded.data !== '') writeStoreImage(cache, uploaded.data)
+      }
     })
     const {
       data: {
@@ -223,6 +246,8 @@ export const useImageStore = ({
   }
 
   return {
+    /** A real logo is set (not the default placeholder): only then offer "Eliminar logo". */
+    hasLogo: srcLogo !== initialStateLogo.srcLogo && srcLogo !== '',
     fileInputRefLogo,
     src,
     alt,
