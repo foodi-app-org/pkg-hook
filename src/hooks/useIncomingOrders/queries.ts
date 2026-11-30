@@ -37,6 +37,7 @@ export const GET_ALL_INCOMING_ORDERS = gql`
             code
             required
             numbersOptionalOnly
+            numbersOptionalMin
             pDatCre
             pDatMod
             saleExtProductFoodsSubOptionalAll {

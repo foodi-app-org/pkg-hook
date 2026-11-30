@@ -1,3 +1,4 @@
+import { getListSetupError, resolveSelectionRule } from '../../utils/optionalSelection'
 import {
   useState,
   useEffect
@@ -44,6 +45,8 @@ export const useDessert = ({
     id: string
     title: string
     numberLimit: number
+    /** Mínimo de opciones que el cliente debe elegir (0 = opcional). */
+    minLimit?: number
     required: number
     value: string
     cards: any[]
@@ -61,31 +64,19 @@ export const useDessert = ({
   const dataListIds = data?.listIds?.filter(x => {return x !== '01list'})
 
   /**
-   * Checks if all required lists have the maximum number of cards.
-   *
-   * @return {boolean} Returns true if all required lists have the maximum number of cards, otherwise false.
+   * Primer problema de configuración de las listas: cada lista necesita al
+   * menos `max(1, mínimo)` opciones creadas para que el cliente pueda cumplir
+   * su regla. El máximo NO limita cuántas opciones se crean.
    */
-  const isCompleteRequired = dataListIds?.every(listID => {
-    try {
-      if (!Array.isArray(dataListIds) || data === null) {
-        throw new Error('Invalid arguments. dataListIds must be an array and data must be a non-null object.')
-      }
-      const list = data.lists[listID]
-      // If list or list.cards is missing, assume the list is not complete
-      const verifyEmptyRequireCard = list?.cards?.length
-      if (list && list?.cards) {
-        return Number(verifyEmptyRequireCard) === Number(list.numberLimit)
-      }
+  const listSetupError = (dataListIds ?? []).reduce<string | null>((error, listID) => {
+    if (error) return error
+    const list = data?.lists?.[listID]
+    if (!list) return null
+    const rule = resolveSelectionRule({ min: list.minLimit, max: list.numberLimit, required: list.required })
+    return getListSetupError(list.title || 'la lista', list.cards?.length ?? 0, rule)
+  }, null)
 
-      // If list or list.cards is missing, assume the list is not complete
-      return false
-    } catch (e) {
-      if (e instanceof Error) {
-        return false
-      }
-      return false
-    }
-  })
+  const isCompleteRequired = listSetupError === null
 
   // Use useEffect to update the data state when the initialData prop changes
   useEffect(() => {
@@ -378,23 +369,27 @@ export const useDessert = ({
   const editOneExtra = async ({
     id = '',
     numberLimit = null,
+    minLimit,
     title,
     required = false
   }: {
     id?: string
     numberLimit?: number | null
+    minLimit?: number | null
     title: string
     required?: boolean | number
   }) => {
     try {
       if (id) {
+        const rule = resolveSelectionRule({ min: minLimit, max: numberLimit, required })
         const response = await handleUpdateExtProduct({
           pId: pId ?? '', // Ensure pId is provided as required by the mutation
           opExPid: id,
           code: id,
           OptionalProName: title,
-          required: required ? 1 : 0,
-          numbersOptionalOnly: Number(numberLimit)
+          required: rule.required ? 1 : 0,
+          numbersOptionalOnly: rule.max,
+          numbersOptionalMin: rule.min
         })
         if (!response?.updateExtProductOptional.success) {
           return sendNotification({
@@ -409,8 +404,9 @@ export const useDessert = ({
           setOpenModalEditExtra(false)
           return updateListById(id, {
             title,
-            numberLimit: Number(numberLimit),
-            required: required ? 1 : 0
+            numberLimit: rule.max,
+            minLimit: rule.min,
+            required: rule.required ? 1 : 0
           })
         }
       }
@@ -445,9 +441,8 @@ export const useDessert = ({
     const newCard = {
       id,
       title,
-      numberLimit: 5,
       value: '',
-      required: setCheck.exState ? 1 : 0
+      required: 0
     }
     const list = data.lists[listId]
     list.cards = [...list.cards, newCard]
@@ -458,14 +453,25 @@ export const useDessert = ({
         [listId]: list
       }
     })
-    handleMutateExtProductFoodsSubOptional({
+    setTitle('')
+    // Si el servidor la rechaza (p. ej. repetida desde otro dispositivo), se quita.
+    const saved = await handleMutateExtProductFoodsSubOptional({
       pId: String(pId),
       title,
       listId,
       id,
       state: 1
     })
-    setTitle('')
+    if (!saved) {
+      setData(prev => {
+        const current = prev.lists[listId]
+        if (!current) return prev
+        return {
+          ...prev,
+          lists: { ...prev.lists, [listId]: { ...current, cards: current.cards.filter(card => card.id !== id) } }
+        }
+      })
+    }
   }
   const handleAdd = ({ listId }: { listId: string }) => {
     if (valueItems.length < 2) return sendNotification({
@@ -478,8 +484,19 @@ export const useDessert = ({
         title: 'Error',
         backgroundColor: 'warning'
       })
+    // Evita opciones repetidas en la misma lista (sin distinguir mayúsculas ni espacios).
+    const normalized = valueItems.trim().toLowerCase()
+    const isDuplicate = (data.lists[listId]?.cards ?? [])
+      .some(card => String(card?.title ?? '').trim().toLowerCase() === normalized)
+    if (isDuplicate) {
+      return sendNotification({
+        description: `«${valueItems.trim()}» ya está en esta lista.`,
+        title: 'Opción repetida',
+        backgroundColor: 'warning'
+      })
+    }
     if (valueItems !== '' && valueItems.trim() !== '') {
-      addCard(valueItems, listId)
+      addCard(valueItems.trim(), listId)
     }
     setValueItems('')
     // Reset the value of all lists in dataListIds to 0 in a single setData call
@@ -505,7 +522,7 @@ export const useDessert = ({
    * @param {string} params.title - The title of the new list.
    * @param {number} params.numberLimit - The number limit for the new list.
    */
-  const handleAddList = async ({ title, numberLimit }: { title: string; numberLimit: number }) => {
+  const handleAddList = async ({ title, numberLimit, minLimit }: { title: string; numberLimit: number; minLimit?: number }) => {
     // Check if the title is not empty
     if (title.trim() === '') {
       sendNotification({
@@ -519,8 +536,9 @@ export const useDessert = ({
     // Generate a new list ID using the RandomCode function (must be implemented elsewhere)
     const newListId = RandomCode(9)
 
-    // Determine if the list is required based on the setCheck.exState state
-    const required = setCheck.exState ? 1 : 0
+    // Obligatoria = mínimo >= 1. Sin mínimo explícito se usa el check heredado.
+    const rule = resolveSelectionRule({ min: minLimit, max: numberLimit, required: setCheck.exState })
+    const required = rule.required ? 1 : 0
 
     // Add the new list to the beginning of the data state
     setData(prevData => {return {
@@ -531,7 +549,8 @@ export const useDessert = ({
           id: newListId,
           title,
           required,
-          numberLimit,
+          numberLimit: rule.max,
+          minLimit: rule.min,
           value: '',
           cards: []
         }
@@ -546,7 +565,8 @@ export const useDessert = ({
       code: newListId,
       OptionalProName: title,
       required,
-      numbersOptionalOnly: numberLimit
+      numbersOptionalOnly: rule.max,
+      numbersOptionalMin: rule.min
     })
 
     // Clear the title field after adding the list
@@ -588,6 +608,7 @@ export const useDessert = ({
     dataListIds,
     loadingEditSubOptional,
     isCompleteRequired,
+    listSetupError,
     handleAdd,
     handleAddList,
     handleChangeItems,

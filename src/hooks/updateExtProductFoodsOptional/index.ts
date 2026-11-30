@@ -27,7 +27,8 @@ export const useUpdateExtProductFoodsOptional = ({
     opExPid,
     OptionalProName,
     required,
-    numbersOptionalOnly
+    numbersOptionalOnly,
+    numbersOptionalMin
   }: {
     pId: string
     code: string
@@ -35,6 +36,8 @@ export const useUpdateExtProductFoodsOptional = ({
     OptionalProName?: string
     required?: boolean | number
     numbersOptionalOnly?: number | string
+    /** Mínimo a elegir; si se omite, el backend lo deriva de `required`. */
+    numbersOptionalMin?: number | string
   }) => {
     try {
       const { data } = await updateExtProductOptional({
@@ -45,7 +48,10 @@ export const useUpdateExtProductFoodsOptional = ({
             opExPid,
             OptionalProName,
             required,
-            numbersOptionalOnly: Number(numbersOptionalOnly)
+            numbersOptionalOnly: Number(numbersOptionalOnly),
+            ...(numbersOptionalMin !== undefined && numbersOptionalMin !== ''
+              ? { numbersOptionalMin: Number(numbersOptionalMin) }
+              : {})
           }
         },
         update: (cache, { data }) => {

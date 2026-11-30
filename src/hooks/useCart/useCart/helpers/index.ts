@@ -1,4 +1,5 @@
 import { filterKeyObject } from '../../../../utils'
+import { findSelectionError } from '../../../../utils/optionalSelection'
 
 const filters = ['__typename']
 
@@ -44,17 +45,8 @@ export const filterDataOptional = (dataOptional: DataOptionalItem[]): DataOption
  * @returns boolean
  */
 export function validateRequirements(filteredDataOptional: DataOptionalItem[]): boolean {
-  if (Array.isArray(filteredDataOptional)) {
-    for (const item of filteredDataOptional) {
-      if (item.required === 1) {
-        const checkedSubOptions = item?.ExtProductFoodsSubOptionalAll?.filter((subItem: SubItem) => { return subItem.check === true })
-        if ((checkedSubOptions?.length ?? 0) !== item.numbersOptionalOnly) {
-          return true
-        }
-      }
-    }
-  }
-  return false
+  // true = hay un error (mantiene el contrato previo de la función).
+  return findSelectionError(filteredDataOptional as never) !== null
 }
 
 type ExtraItem = { exState: number; quantity: number; [key: string]: any }

@@ -2,6 +2,7 @@ import { useMutation } from '@apollo/client'
 import { useState, useCallback, useEffect } from 'react'
 
 import { RandomCode, updateCacheMod, numberFormat } from '../../../utils'
+import { toggleWithinRule } from '../../../utils/optionalSelection'
 import { useGetExtProductFoodsSubOptionalAll } from '../../useGetExtProductFoodsSubOptionalAll'
 import { useManageQueryParams } from '../../useManageQueryParams'
 import { useExtProductFoodsAll, useGetOneProductsFood } from '../../useProductsFood'
@@ -314,17 +315,9 @@ export const useCart = ({
       (el: SubOptional) => el.opSubExPid === exOptional
     )
     if (item && idx !== -1) {
-      const updatedItem = {
-        ...item,
-        ExtProductFoodsSubOptionalAll: [
-          ...item.ExtProductFoodsSubOptionalAll.slice(0, idx),
-          {
-            ...item.ExtProductFoodsSubOptionalAll[idx],
-            check: !item.ExtProductFoodsSubOptionalAll[idx].check
-          },
-          ...item.ExtProductFoodsSubOptionalAll.slice(idx + 1)
-        ]
-      }
+      const { subs, blocked } = toggleWithinRule(item, idx)
+      if (blocked) return
+      const updatedItem = { ...item, ExtProductFoodsSubOptionalAll: subs }
       const newData = dataOptional.map((el: Optional) =>
         el.code === codeCategory ? updatedItem : el
       )

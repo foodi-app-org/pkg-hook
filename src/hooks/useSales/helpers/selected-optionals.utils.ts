@@ -1,3 +1,4 @@
+import { toggleWithinRule } from '../../../utils/optionalSelection'
 /** The catalogue is a draft. Only explicit checked=true is a sale selection. */
 interface SelectableSubOption {
   opSubExPid?: unknown
@@ -68,9 +69,9 @@ export const toggleOptionalSelection = <T extends SelectableOptionalGroup>(
   const subs = group.ExtProductFoodsSubOptionalAll ?? []
   const subIndex = subs.findIndex(sub => sub?.opSubExPid != null && String(sub.opSubExPid) === String(subId))
   if (subIndex === -1) return groups
-  const current = subs[subIndex]
-  const nextSubs = [...subs]
-  nextSubs[subIndex] = { ...current, check: current?.check !== true }
+  // Respeta el máximo de la lista (con máximo 1 actúa como radio).
+  const { subs: nextSubs, blocked } = toggleWithinRule(group as never, subIndex)
+  if (blocked) return groups
   const next = [...groups]
   next[index] = { ...group, ExtProductFoodsSubOptionalAll: nextSubs }
   return next

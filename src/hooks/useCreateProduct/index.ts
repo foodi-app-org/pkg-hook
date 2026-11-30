@@ -36,6 +36,28 @@ type UseCreateProductProps = {
   onProductCreated?: (product: Record<string, any>) => void
 }
 
+
+/**
+ * Mínimo/máximo de inventario listos para el input. Se omiten si no son
+ * enteros válidos (el backend valida `maxStock` como número, no admite null).
+ * @param values Valores del formulario de producto.
+ * @returns Límites de inventario a enviar.
+ */
+const stockLimits = (values: unknown): { minStock?: number, maxStock?: number } => {
+  const { minStock, maxStock } = (values ?? {}) as { minStock?: unknown, maxStock?: unknown }
+  const toInt = (value: unknown): number | undefined => {
+    if (value === null || value === undefined || value === '') return undefined
+    const parsed = Number(value)
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined
+  }
+  const min = toInt(minStock)
+  const max = toInt(maxStock)
+  return {
+    ...(min !== undefined ? { minStock: min } : {}),
+    ...(max !== undefined && max > 0 ? { maxStock: max } : {})
+  }
+}
+
 export const useCreateProduct = ({
   image,
   setAlertBox = () => {},
@@ -267,10 +289,10 @@ export const useCreateProduct = ({
   ) => {
     handleCheck(e)
 
-    setValues({
-      ...values,
+    setValues(prev => ({
+      ...prev,
       ValueDelivery: 0
-    })
+    }))
   }
 
   const client = useApolloClient()
@@ -529,8 +551,9 @@ export const useCreateProduct = ({
       // Construcción del input
       const input = {
         idStore: dataStore?.idStore || '',
-        ProPrice: check?.desc ? 0 : ProPrice,
-        ProDescuento: check?.desc ? 0 : ProDescuento,
+        // Envío gratis solo anula el domicilio; el precio del producto se conserva.
+        ProPrice,
+        ProDescuento,
         ValueDelivery: check?.desc ? 0 : ValueDelivery,
         ProDescription,
         pName: names,
@@ -538,8 +561,8 @@ export const useCreateProduct = ({
         ...(manualSku ? { pCode: manualSku } : {}),
         carProId,
 
-        // Solo enviar stock cuando manageStock sea true
-        ...(checkStock ? { stock } : {}),
+        // Inventario (stock, mínimo y máximo) solo cuando se controla.
+        ...(checkStock ? { stock, ...stockLimits(values) } : {}),
 
         pState: 1,
         sTateLogistic: 1,

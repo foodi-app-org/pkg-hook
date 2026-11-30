@@ -530,6 +530,7 @@ export const GET_ONE_SALE = gql`
               code
               required
               numbersOptionalOnly
+              numbersOptionalMin
               createdAt
               updatedAt
 
@@ -648,6 +649,7 @@ mutation registerSalesStore(
   $input: [IShoppingCart]
   $id: ID
   $tableId: ID, $tableSessionId: ID, $expectedTableSessionVersion: Int
+  $pendingSaleId: ID
   $discount: DiscountInput
   $idStore: ID
   $pCodeRef: String
@@ -663,6 +665,7 @@ mutation registerSalesStore(
     input: $input
     id: $id
     tableId: $tableId, tableSessionId: $tableSessionId, expectedTableSessionVersion: $expectedTableSessionVersion
+    pendingSaleId: $pendingSaleId
     discount: $discount
     shoppingCartRefCode: $shoppingCartRefCode
     idStore: $idStore

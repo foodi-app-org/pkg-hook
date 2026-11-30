@@ -1,4 +1,5 @@
 import { minor, moneyNumber } from 'exact-cart-totals'
+import { canSelectMore, findSelectionError, ruleFromGroup } from '../../utils/optionalSelection'
 import { resolveFinancialMethod, paymentChoices, verifyCheckoutAmounts, paymentGate } from './helpers/checkout-readiness'
 import { resolveSessionPaymentMethods } from './helpers/session-payment-methods'
 import { exactMerchandise } from './helpers/exact-merchandise'
@@ -7,6 +8,7 @@ import { verifyPhysicalCheckout } from '../useCashManagement/checkout'
 import { REGISTER_SALE_WITH_CASH } from './cash-sale.mutation'
 import { type TableSessionCartItem, tableSessionToCart } from './helpers/table-session-cart.utils'
 import { sellableStock } from './helpers/sellable-stock.utils'
+import { reservationCredit, withOwnReservation } from './helpers/own-reservation.utils'
 import { buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
 import {
   useApolloClient,
@@ -100,7 +102,6 @@ export const useSales = ({
   sendNotification = (args) => { return args },
   setAlertBox = (args) => { return args },
   onSaleSuccess = (args) => { return args },
-  pendingOrdersPersistence,
   automaticCashChange: requestedAutomaticCashChange = false,
   deliveryCheckoutEnabled = false,
   cashManagementEnabled = false,
@@ -321,6 +322,9 @@ export const useSales = ({
   )
 
   const [ExtProductFoodsAll] = useLazyQuery(GET_ALL_EXTRA_PRODUCT)
+  // Unidades que la orden retomada ya tiene apartadas (por pId). El reducer se
+  // declara antes que la lista de espera, así que lo lee por ref.
+  const ownReservationRef = useRef<Record<string, number>>({})
 
   const [productsFood, {
     loading,
@@ -625,10 +629,12 @@ export const useSales = ({
   const reduceProduct = (state: SalesState, action: SalesReducerAction) => {
     switch (action.type) {
       case SalesActionTypes.ADD_TO_CART:
+        // Lo apartado por la orden retomada es de este carrito: cuenta como vendible.
+        const credited = withOwnReservation(action.payload, ownReservationRef.current)
         return addToCartFunc({
           state,
-          action,
-          product: action.payload,
+          action: { ...action, payload: credited },
+          product: credited,
           sendAlertStock: stock => {
             return sendAlertStock(stock, sendNotification)
           },
@@ -964,7 +970,11 @@ export const useSales = ({
     activePendingOrders,
     pendingOrdersCount,
     isPendingOrdersReady,
+    isPendingOrdersSaving,
+    isPendingOrdersLoading,
+    pendingOrdersRealtime,
     canPersistPendingOrders,
+    canClearPendingOrders,
     savePendingOrder,
     resumePendingOrder,
     removePendingOrder,
@@ -974,7 +984,7 @@ export const useSales = ({
     persistPendingOrder,
     searchPendingOrders
   } = usePendingOrders({
-    persistence: pendingOrdersPersistence,
+    storeId: idStore ? String(idStore) : null,
     onError: (message) => {
       sendNotification({
         title: 'Orden pendiente',
@@ -994,6 +1004,19 @@ export const useSales = ({
   }) => {
     if (exOptional == null || codeCategory == null) return
     if (loadingExtraProduct) return
+    const group = dataOptional.find(item => String(item?.code) === String(codeCategory))
+    const sub = group?.ExtProductFoodsSubOptionalAll?.find(item => String(item?.opSubExPid) === String(exOptional))
+    if (group && sub && sub.check !== true && !canSelectMore(group as never)) {
+      const { max } = ruleFromGroup(group as never)
+      if (max > 1) {
+        sendNotification({
+          title: 'Límite alcanzado',
+          backgroundColor: 'warning',
+          description: `Puedes elegir máximo ${max} opciones en «${group.OptionalProName ?? 'esta lista'}». Quita una para cambiarla.`
+        })
+        return
+      }
+    }
     setDataOptional(previous => toggleOptionalSelection(previous, codeCategory, exOptional))
   }
 
@@ -1008,6 +1031,21 @@ export const useSales = ({
         description: 'Ha ocurrido un error'
       })
       return
+    }
+
+    // POS flexible: el máximo bloquea; el mínimo solo avisa (el cajero decide).
+    const overMaxError = findSelectionError(dataOptional as never, { enforceMinimum: false })
+    if (overMaxError) {
+      sendNotification({ title: 'Demasiadas opciones', backgroundColor: 'warning', description: overMaxError })
+      return
+    }
+    const missingMinimum = findSelectionError(dataOptional as never)
+    if (missingMinimum) {
+      sendNotification({
+        title: 'Opciones sin elegir',
+        backgroundColor: 'warning',
+        description: `${missingMinimum} Se agregó igual; confirma con el cliente.`
+      })
     }
 
     const selectedOptional = filterSelectedOptionals(dataOptional)
@@ -1325,7 +1363,8 @@ export const useSales = ({
     setCode(reference)
     setOpenCurrentSale(true as any)
     if (pendingOrderId) {
-      try { updatePendingStatus(pendingOrderId,'COMPLETED') } catch { /* payment already confirmed; review local pending order */ }
+      // The sale already completed it in its transaction; this only refreshes the list.
+      void updatePendingStatus(pendingOrderId,'COMPLETED')
       setActivePendingOrderId(null)
     }
     dispatchReducer({type:SalesActionTypes.REMOVE_ALL_PRODUCTS} as SalesReducerAction)
@@ -1352,9 +1391,13 @@ export const useSales = ({
       if(state==='CONFIRMED') {
         completeControlledSale(attempt.marker.reference,attempt.pendingOrderId)
         sendNotification({title:'Venta confirmada',backgroundColor:'success',description:`Venta ${attempt.marker.reference} registrada.`})
-      } else if(state==='REJECTED' && !retry) {
+      } else if(state==='REJECTED') {
+        // Definitive rejection. Safe on a retry too: the server answers a replay of a committed
+        // sale (same reference) with the existing sale BEFORE any other rule, so a rejection
+        // proves nothing was charged (e.g. the table tab was cancelled meanwhile).
         clearMarker(attempt.marker.reference)
         renderSaleResponse(response.data?.registerSalesStore)
+        if(retry) sendNotification({title:'El cobro no se registró',backgroundColor:'warning',description:`${String(response.data?.registerSalesStore?.message ?? 'La venta fue rechazada.')} No se cobró nada con ${attempt.marker.reference}; puedes continuar.`})
         void cashControl.refresh().catch(()=>{})
       } else {
         setPrint(false)
@@ -1372,17 +1415,44 @@ export const useSales = ({
     if(!attempt || markerRef.current?.reference!==attempt.marker.reference || !cashControl.enabled || !cashControl.known || cashControl.access?.actorId!==attempt.marker.actorId) throw new Error('El intento original no está disponible en esta sesión. Consulta la referencia.')
     return executeControlledSale(attempt,true)
   }
+  // Reference the server confirmed has NO payment at all (nothing was charged): it can be discarded.
+  const [noChargeReference, setNoChargeReference] = useState('')
+  const queryPaymentEvidence = async (reference:string): Promise<unknown> => {
+    const result=await client.query({query:SALE_PAYMENT_EVIDENCE,variables:{saleReference:reference},fetchPolicy:'no-cache',context:{queryDeduplication:false}})
+    return result.data?.getSalePaymentEvidence
+  }
   const resolvePendingCashReference = async () => {
     const marker=markerRef.current
     if(!marker || saleSubmissionLock.current || !cashControl.known || !cashControl.access?.canRead || (!('legacy' in marker) && marker.actorId!==cashControl.access.actorId)) throw new Error('No es posible verificar el cobro en este contexto.')
     saleSubmissionLock.current=true;setRecoveringCash(true)
     try {
-      const result=await client.query({query:SALE_PAYMENT_EVIDENCE,variables:{saleReference:marker.reference},fetchPolicy:'no-cache',context:{queryDeduplication:false}})
-      assertPaymentEvidence(marker,result.data?.getSalePaymentEvidence)
+      const evidence=await queryPaymentEvidence(marker.reference)
+      if(Array.isArray(evidence) && evidence.length===0) {
+        // The sale and its payment are committed together: no payment ⇒ no sale was registered.
+        setNoChargeReference(marker.reference)
+        throw new Error(`No se registró ningún cobro con ${marker.reference}. Puedes descartar este intento y volver a cobrar.`)
+      }
+      assertPaymentEvidence(marker,evidence)
       // The UI asks permission before recovering and clearing the cart.
       if(cashScopeRef.current!==cashStore || (! ('legacy' in marker) && cashActorRef.current!==marker.actorId)) throw new Error('El operador o comercio cambió durante la consulta.')
       completeControlledSale(marker.reference,'legacy' in marker ? null : marker.pendingOrderId??attemptRef.current?.pendingOrderId??null)
       return marker.reference
+    } finally {saleSubmissionLock.current=false;setRecoveringCash(false)}
+  }
+  /**
+   * Discards a pending attempt only after the server confirms (again, right now) that no
+   * payment exists for its reference. The caller asks the operator for confirmation.
+   */
+  const discardPendingCashReference = async () => {
+    const marker=markerRef.current
+    if(!marker || saleSubmissionLock.current || noChargeReference!==marker.reference) throw new Error('Primero verifica el cobro anterior.')
+    saleSubmissionLock.current=true;setRecoveringCash(true)
+    try {
+      const evidence=await queryPaymentEvidence(marker.reference)
+      if(!Array.isArray(evidence) || evidence.length!==0) throw new Error('Apareció un pago para esta referencia. Verifica el cobro anterior.')
+      clearMarker(marker.reference)
+      setNoChargeReference('')
+      sendNotification({title:'Intento descartado',backgroundColor:'success',description:`${marker.reference} no tenía cobro. Ya puedes registrar la venta.`})
     } finally {saleSubmissionLock.current=false;setRecoveringCash(false)}
   }
   const handleSubmit = () => {
@@ -1516,6 +1586,8 @@ export const useSales = ({
           tableSessionId: values.tableSessionId,
           expectedTableSessionVersion: values.expectedTableSessionVersion ?? null
         } : {}),
+        // Waitlist order being charged: the backend marks it COMPLETED in the sale transaction.
+        ...(activePendingOrderId ? { pendingSaleId: activePendingOrderId } : {}),
         change: submittedChange,
         valueDelivery: submittedDelivery,
         ...(deliveryCheckoutEnabled ? { delivery: deliveryCheckout.input, expectedCheckoutTotal: deliveryCheckout.totals?.checkoutTotal } : {}),
@@ -1569,7 +1641,7 @@ export const useSales = ({
 
             // Complete a resumed order only after the backend confirms the sale.
             if (activePendingOrderId) {
-              updatePendingStatus(activePendingOrderId, 'COMPLETED')
+              void updatePendingStatus(activePendingOrderId, 'COMPLETED')
               setActivePendingOrderId(null)
             }
 
@@ -1685,20 +1757,26 @@ export const useSales = ({
   // Filtrar los productos de productsFood por los carProIds obtenidos
   const filteredProducts = filterProductsByCarProId(productsFood, carProIds)
 
+  // La reserva acompaña a la orden retomada hasta cobrarla o descartarla.
+  const ownReservation = useMemo(() => reservationCredit(
+    pendingOrders.find(order => order.id === activePendingOrderId && order.status === 'IN_PROGRESS')?.products
+  ), [pendingOrders, activePendingOrderId])
+  ownReservationRef.current = ownReservation
+
   const allProducts = useMemo(() => {
     const cartMap = new Map(data?.PRODUCT?.map((item: any) => { return [String(item.pId), item] }))
 
     return filteredProducts.map(product => {
       const cartItem = cartMap.get(String(product.pId))
       return {
-        ...product,
+        ...withOwnReservation(product, ownReservation),
         existsInSale: cartMap.has(String(product.pId)),
         ProQuantity: cartItem?.ProQuantity || 0,
         editing: cartItem?.editing ?? false,
         oldQuantity: cartItem?.oldQuantity
       }
     })
-  }, [data.PRODUCT, filteredProducts])
+  }, [data.PRODUCT, filteredProducts, ownReservation])
 
 
 
@@ -1709,9 +1787,9 @@ export const useSales = ({
    * @param {Partial<Omit<PendingOrderCustomer, 'id'>>} customerDetails - Optional customer details.
    * @returns {PendingOrder | null} Saved order, or null when saving fails.
    */
-  const handleSavePendingOrder = (
+  const handleSavePendingOrder = async (
     customerDetails: Partial<Omit<PendingOrderCustomer, 'id'>> = {}
-  ): PendingOrder | null => {
+  ): Promise<PendingOrder | null> => {
     if(isCashOperationLocked()) return null
     if (!Array.isArray(data?.PRODUCT) || data.PRODUCT.length === 0) {
       sendNotification({
@@ -1741,9 +1819,10 @@ export const useSales = ({
       (order) => order.id === activePendingOrderId && order.status === 'IN_PROGRESS'
     )
 
+    // El carrito se limpia solo cuando el servidor confirmó que la orden quedó guardada.
     const order = activeOrder
-      ? updatePendingOrder(activeOrder.id, { ...snapshot, status: 'PENDING' })
-      : savePendingOrder(snapshot)
+      ? await updatePendingOrder(activeOrder.id, { ...snapshot, status: 'PENDING' })
+      : await savePendingOrder(snapshot)
 
     if (!order) return null
 
@@ -1820,10 +1899,10 @@ export const useSales = ({
     return true
   }
 
-  const handleResumePendingOrder = (
+  const handleResumePendingOrder = async (
     orderId: string,
     replaceCurrent = false
-  ): boolean => {
+  ): Promise<boolean> => {
     if(isCashOperationLocked()) return false
     const order = pendingOrders.find((item) => item.id === orderId)
 
@@ -1845,7 +1924,18 @@ export const useSales = ({
       return false
     }
 
-    const resumedOrder = resumePendingOrder(order.id)
+    if (order.lockedByOther) {
+      sendNotification({
+        title: 'Orden en curso',
+        backgroundColor: 'warning',
+        description: `La orden ${order.ticket} la está atendiendo otro dispositivo.`
+      })
+      return false
+    }
+
+    // Retomar es atómico en el servidor: si otro cajero la tomó antes, falla aquí
+    // y el carrito actual no se toca.
+    const resumedOrder = await resumePendingOrder(order.id)
     if (!resumedOrder) return false
 
     dispatch({
@@ -1948,7 +2038,7 @@ export const useSales = ({
   }, [data, domain])
 
   return {
-    cashControl, cashSessionPaymentPolicy, sessionPaymentSelection, checkoutPaymentMethods, paymentMethodIssue: cashControl.enabled && cashControl.known ? (sessionPaymentIssue || methodResolution.issue) : '', paymentConfirmationBlocker: gate.reason, checkoutAmountIssue: quotedCheckoutIssue, checkoutDiagnostics, paymentConfirmed, paymentConfirmationReady, confirmCurrentPayment, pendingCashReference, cashStorageIssue, cashOperationLocked, recoveringCash, resolvePendingCashReference, retryPendingCashSale, canRetryPendingCashSale: Boolean(pendingCashReference && attemptRef.current && cashControl.known && cashControl.access?.actorId===attemptRef.current.marker.actorId),
+    cashControl, cashSessionPaymentPolicy, sessionPaymentSelection, checkoutPaymentMethods, paymentMethodIssue: cashControl.enabled && cashControl.known ? (sessionPaymentIssue || methodResolution.issue) : '', paymentConfirmationBlocker: gate.reason, checkoutAmountIssue: quotedCheckoutIssue, checkoutDiagnostics, paymentConfirmed, paymentConfirmationReady, confirmCurrentPayment, pendingCashReference, cashStorageIssue, cashOperationLocked, recoveringCash, resolvePendingCashReference, retryPendingCashSale, discardPendingCashReference, canDiscardPendingCash: Boolean(pendingCashReference && noChargeReference===pendingCashReference), canRetryPendingCashSale: Boolean(pendingCashReference && attemptRef.current && cashControl.known && cashControl.access?.actorId===attemptRef.current.marker.actorId),
     loading: loading || loadingSale,
     loadingExtraProduct,
     disabledModalItems: !disabledModalItems,
@@ -2123,7 +2213,11 @@ export const useSales = ({
     activePendingOrders,
     pendingOrdersCount,
     isPendingOrdersReady,
+    isPendingOrdersSaving,
+    isPendingOrdersLoading,
+    pendingOrdersRealtime,
     canPersistPendingOrders,
+    canClearPendingOrders,
     resumePendingOrder,
     removePendingOrder,
     updatePendingOrder,

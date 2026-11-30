@@ -1,4 +1,5 @@
 import { MockData as RawMockData } from '../../../mock'
+import { resolveSelectionRule } from '../../../utils/optionalSelection'
 
 // Helper to convert MockData.required from number to boolean
 /**
@@ -37,6 +38,7 @@ interface DessertItemType {
   code: string;
   OptionalProName: string;
   numbersOptionalOnly: number;
+  numbersOptionalMin?: number | null;
   required: boolean;
   ExtProductFoodsSubOptionalAll?: SubOptionalType[];
 }
@@ -45,6 +47,7 @@ interface ListType {
   id: string;
   title: string;
   numberLimit: number;
+  minLimit: number;
   required: boolean;
   value: string;
   cards: Array<{
@@ -80,6 +83,7 @@ export const transformDataToDessert = (dataArray: DessertItemType[]): DessertTra
       id: listId,
       title: item?.OptionalProName,
       numberLimit: item?.numbersOptionalOnly,
+      minLimit: resolveSelectionRule({ min: item?.numbersOptionalMin, max: item?.numbersOptionalOnly, required: item?.required }).min,
       required: Boolean(item?.required), // Ensure boolean
       value: '',
       cards: item?.ExtProductFoodsSubOptionalAll && item.ExtProductFoodsSubOptionalAll.length > 0

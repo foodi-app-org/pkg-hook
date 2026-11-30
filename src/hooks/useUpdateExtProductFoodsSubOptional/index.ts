@@ -102,6 +102,7 @@ export const useUpdateExtProductFoodsSubOptional = ({
    * @param root0.listId
    * @param root0.id
    * @param root0.state
+   * @returns true si el servidor guardó la opción.
    */
   const handleMutateExtProductFoodsSubOptional = ({
     pId,
@@ -109,8 +110,8 @@ export const useUpdateExtProductFoodsSubOptional = ({
     listId,
     id,
     state = 1
-  }: HandleMutateArgs): void => {
-    updateExtProductSubOptional({
+  }: HandleMutateArgs): Promise<boolean> => {
+    return updateExtProductSubOptional({
       variables: {
         input: {
           pId,
@@ -145,6 +146,8 @@ export const useUpdateExtProductFoodsSubOptional = ({
         })
       }
     })
+      .then(result => Boolean((result as FetchResult<UpdateExtProductSubOptionalResponse>)?.data?.updateExtProductSubOptional?.success))
+      .catch(() => false)
   }
 
   return {

@@ -43,6 +43,7 @@ export const GET_ALL_SHOPPING_CARD = gql`
         code
         required
         numbersOptionalOnly
+        numbersOptionalMin
         pDatCre
         pDatMod
         saleExtProductFoodsSubOptionalAll {

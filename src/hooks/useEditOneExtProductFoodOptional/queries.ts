@@ -10,6 +10,7 @@ mutation editExtProductFoodOptional($input: EditExtProductFoodOptionalInput!) {
       code
       required
       numbersOptionalOnly
+      numbersOptionalMin
       pDatMod
     }
   }

@@ -447,6 +447,7 @@ export const GET_EXTRAS_PRODUCT_FOOD_OPTIONAL = gql`
       state
       code
       numbersOptionalOnly
+      numbersOptionalMin
       createdAt
       required
       updatedAt
@@ -640,6 +641,10 @@ export const GET_ONE_PRODUCTS_FOOD = gql`
       caId
       stock
       manageStock
+      # On hand − committed to open table tabs.
+      reservedStock
+      availableStock
+      shortageStock
       dId
       ctId
       tpId

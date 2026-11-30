@@ -45,6 +45,10 @@ export interface PendingOrder {
   createdAt: string
   updatedAt: string
   syncStatus: PendingOrderSyncStatus
+  /** Versión en el servidor (concurrencia optimista). */
+  version?: number
+  /** true si otro usuario la tiene en curso en otro dispositivo. */
+  lockedByOther?: boolean
 }
 
 /** Data needed to create an order snapshot. */
@@ -76,6 +80,10 @@ export interface PendingOrdersPersistence {
 /** Configuration for the pending orders hook. */
 export interface UsePendingOrdersOptions {
   onError?: (message: string) => void
-  persistence?: PendingOrdersPersistence
+  /** Comercio de la sesión: habilita el tiempo real entre dispositivos. */
+  storeId?: string | null
+  /** Cookie heredada a migrar a la base de datos (una sola vez). */
   storageKey?: string
+  /** Cada cuánto refrescar para ver órdenes de otros dispositivos (ms). */
+  pollInterval?: number
 }

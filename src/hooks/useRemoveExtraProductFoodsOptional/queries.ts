@@ -28,6 +28,7 @@ export const GET_EXTRAS_PRODUCT_FOOD_OPTIONAL = gql`
       state
       code
       numbersOptionalOnly
+      numbersOptionalMin
       createdAt
       required
       updatedAt
