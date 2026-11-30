@@ -60,11 +60,13 @@ export const useUpdateMultipleProducts = ({
         PRECIO_AL_PUBLICO: ProPrice,
         DESCRIPTION: ProDescription,
         NAME: pName,
-        pCode,
         QUANTITY: stock = 0,
         'TAX (%)': vat,
         BARCODE: ProBarCode
       } = product
+      // `pCode` local solo sirve para identificar la fila en el cliente: el SKU lo
+      // genera el backend ({CAT}-{NNNNNN}) salvo que el Excel traiga columna SKU.
+      const excelSku = `${(product as { SKU?: unknown }).SKU ?? ''}`.trim()
 
       return {
         idStore: '',
@@ -73,7 +75,7 @@ export const useUpdateMultipleProducts = ({
         ValueDelivery: 0,
         ProDescription,
         pName,
-        pCode,
+        ...(excelSku ? { pCode: excelSku } : {}),
         carProId: findEmptyCategory?.carProId ?? null,
         pState: 1,
         sTateLogistic: 1,

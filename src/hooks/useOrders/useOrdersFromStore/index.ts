@@ -19,6 +19,8 @@ type UseOrdersProps = {
   onError?: (error: any) => void,
     search?: string
   channel?: number
+  /** Only sales registered on this table. */
+  tableId?: string | null
 }
 
 const toApiDate = (date: OrderDate): string | undefined => {
@@ -28,7 +30,7 @@ const toApiDate = (date: OrderDate): string | undefined => {
 }
 
 export const useOrdersFromStore = ({
-  callback, fromDate, toDate, search, channel
+  callback, fromDate, toDate, search, channel, tableId
 }: UseOrdersProps = {}) => {
   const { data, loading, refetch, error, called, networkStatus } = useQuery(GET_ALL_ORDER_FROM_STORE, {
     notifyOnNetworkStatusChange: true,
@@ -37,7 +39,8 @@ export const useOrdersFromStore = ({
       fromDate: toApiDate(fromDate),
       toDate: toApiDate(toDate),
       search: search || undefined,
-      channel
+      channel,
+      tableId: tableId || undefined
     },
     onCompleted: (response: unknown) => callback?.(response)
   })

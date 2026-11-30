@@ -126,6 +126,10 @@ export interface ValuesState {
     comment: string
     tableId: string | null
     valueDelivery: string | number
+    /** Open table session (tab) charged by this sale; set by handleLoadTableSession. */
+    tableSessionId?: string | null
+    /** Version of the tab the cashier loaded: a concurrent change rejects the sale. */
+    expectedTableSessionVersion?: number | null
 }
 
 /**

@@ -452,27 +452,25 @@ export const useUploadProducts = ({
    */
   type UploadResponse = {
     success: boolean
-    data: { pCode: string }
+    data: { pCode: string } | null
   }
   
   const getUploadResults = (
     data: ProductUpload[],
     response: UploadResponse[]
   ): { successfullyUploaded: ProductUpload[]; failedUploads: ProductUpload[] } => {
-    const uploadedCodes = new Set(
-      response
-        .filter((product: UploadResponse) => { return product.success })
-        .map((product: UploadResponse) => { return product.data.pCode })
-    )
-  
-    const successfullyUploaded = data.filter((product: ProductUpload) =>
-      uploadedCodes.has(product.pCode)
-    )
-  
-    const failedUploads = data.filter(
-      (product: ProductUpload) => { return !uploadedCodes.has(product.pCode) }
-    )
-  
+    // El backend responde un resultado por fila y en el mismo orden del envío:
+    // se empareja por posición (el SKU ahora lo genera el backend).
+    const results = Array.isArray(response) ? response : []
+    const successfullyUploaded: ProductUpload[] = []
+    const failedUploads: ProductUpload[] = []
+    data.forEach((product, index) => {
+      if (results[index]?.success === true) {
+        successfullyUploaded.push(product)
+      } else {
+        failedUploads.push(product)
+      }
+    })
     return {
       successfullyUploaded,
       failedUploads

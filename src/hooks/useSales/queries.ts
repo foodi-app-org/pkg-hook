@@ -242,6 +242,9 @@ export const GET_ONE_SALE = gql`
       }
 
       data {
+        tableId
+        tableSessionId
+        table { tableId tableName section }
         id
         idStore
         pdpId
@@ -644,7 +647,7 @@ export const CREATE_SHOPPING_CARD_TO_USER_STORE = gql`
 mutation registerSalesStore(
   $input: [IShoppingCart]
   $id: ID
-  $tableId: ID
+  $tableId: ID, $tableSessionId: ID, $expectedTableSessionVersion: Int
   $discount: DiscountInput
   $idStore: ID
   $pCodeRef: String
@@ -659,7 +662,7 @@ mutation registerSalesStore(
   registerSalesStore(
     input: $input
     id: $id
-    tableId: $tableId
+    tableId: $tableId, tableSessionId: $tableSessionId, expectedTableSessionVersion: $expectedTableSessionVersion
     discount: $discount
     shoppingCartRefCode: $shoppingCartRefCode
     idStore: $idStore

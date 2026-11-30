@@ -1,7 +1,6 @@
 import { useApolloClient, useMutation } from '@apollo/client'
 import { useRef, useState } from 'react'
 
-import { RandomCode } from '../../utils'
 import { GET_ALL_CATEGORIES_WITH_PRODUCT } from '../useCatWithProduct/queries'
 import { useLocalStorage } from '../useLocalSorage'
 import {
@@ -130,10 +129,18 @@ export const useCreateProduct = ({
     setStock(prevStock => prevStock + 1)
   }
 
+  // Mismo mínimo que el stock escrito a mano (0 = agotado); nunca sube al restar.
   const handleDecreaseStock = () => {
-    setStock(prevStock => (
-      prevStock > 1 ? prevStock - 1 : 1
-    ))
+    setStock(prevStock => Math.max(0, prevStock - 1))
+  }
+
+  /**
+   * Stock escrito a mano: entero >= 0 (0 = agotado).
+   * @param value cantidad escrita por el usuario
+   */
+  const handleChangeStock = (value: number) => {
+    const parsed = Math.trunc(Number(value))
+    setStock(Number.isFinite(parsed) ? Math.max(0, parsed) : 0)
   }
 
   // Activar o desactivar el manejo de stock
@@ -514,7 +521,9 @@ export const useCreateProduct = ({
     }
 
     const ProImage = '/images/placeholder-image.webp'
-    const pCode = RandomCode(10)
+    // SKU: lo genera el backend con formato {CAT}-{NNNNNN} (p. ej. HAM-000123).
+    // Solo se envía si el usuario escribió uno propio (el backend valida que no exista).
+    const manualSku = `${(values as { pCode?: string } | undefined)?.pCode ?? ''}`.trim()
 
     try {
       // Construcción del input
@@ -526,7 +535,7 @@ export const useCreateProduct = ({
         ProDescription,
         pName: names,
         manageStock: checkStock,
-        pCode,
+        ...(manualSku ? { pCode: manualSku } : {}),
         carProId,
 
         // Solo enviar stock cuando manageStock sea true
@@ -731,6 +740,7 @@ export const useCreateProduct = ({
     onClickSearch,
     handleDecreaseStock,
     handleIncreaseStock,
+    handleChangeStock,
     changeHandler,
     setErrors,
     setCheck,

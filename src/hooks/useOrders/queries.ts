@@ -62,8 +62,11 @@ query getAllOrderStoreFinal($idStore: ID, $search: String, $min: Int, $max: Int,
 `
 
 export const GET_ALL_ORDER_FROM_STORE = gql`
-query getAllSalesStore($fromDate: String, $toDate: String, $search: String, $channel: Int) {
-  getAllSalesStore(fromDate: $fromDate, toDate: $toDate, search: $search, channel: $channel) {
+query getAllSalesStore($fromDate: String, $toDate: String, $search: String, $channel: Int, $tableId: ID) {
+  getAllSalesStore(fromDate: $fromDate, toDate: $toDate, search: $search, channel: $channel, tableId: $tableId) {
+    tableId
+    tableSessionId
+    table { tableId tableName section }
     change
     channel
     status

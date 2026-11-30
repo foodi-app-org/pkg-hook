@@ -5,6 +5,7 @@ import { exactMerchandise } from './helpers/exact-merchandise'
 import { useCashPOS, SALE_PAYMENT_EVIDENCE, useCashSessionPaymentPolicy } from '../useCashManagement'
 import { verifyPhysicalCheckout } from '../useCashManagement/checkout'
 import { REGISTER_SALE_WITH_CASH } from './cash-sale.mutation'
+import { type TableSessionCartItem, tableSessionToCart } from './helpers/table-session-cart.utils'
 import { buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
 import {
   useApolloClient,
@@ -1249,7 +1250,7 @@ export const useSales = ({
     ? verifyCheckoutAmounts(totalProductsPrice, deliveryCheckoutEnabled ? deliveryCheckout.posCharge : baseCashCheckout.delivery, baseCashCheckout, deliveryCheckoutEnabled && deliveryCheckout.ready ? deliveryCheckout.totals : null) : ''
   const physicalIssue = cashControl.enabled && baseCashCheckout.amountsValid && configuredKind
     ? verifyPhysicalCheckout(cashControl.session, configuredKind, baseCashCheckout.total, baseCashCheckout.received) : ''
-  const paymentConfirmKey = JSON.stringify([cashStore, cashControl.access?.actorId, cashControl.session?.id, cashControl.session?.roundingUnitMinor, cashControl.session?.roundingRule, cashSessionPaymentPolicy.policy?.configured, cashSessionPaymentPolicy.policy?.methodIds, sessionPaymentIssue, configuredKind, data.payId, data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, values.cliId, values.tableId, deliveryCheckout.input, deliveryCheckout.quote, baseCashCheckout.total, baseCashCheckout.received, baseCashCheckout.change])
+  const paymentConfirmKey = JSON.stringify([cashStore, cashControl.access?.actorId, cashControl.session?.id, cashControl.session?.roundingUnitMinor, cashControl.session?.roundingRule, cashSessionPaymentPolicy.policy?.configured, cashSessionPaymentPolicy.policy?.methodIds, sessionPaymentIssue, configuredKind, data.payId, data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, values.cliId, values.tableId, values.tableSessionId, deliveryCheckout.input, deliveryCheckout.quote, baseCashCheckout.total, baseCashCheckout.received, baseCashCheckout.change])
   useEffect(() => { setConfirmedPaymentKey('') }, [paymentConfirmKey])
   const cashProblem = cashManagementEnabled ? (!cashStorageReady ? 'Comprobando cobros pendientes…' : cashStorageIssue || (pendingCashReference ? `Verifica el cobro ${pendingCashReference} antes de continuar.` : '') || cashControl.blocking || (!cashControl.known ? 'Consultando la caja…' : '') || (cashControl.enabled && !deliveryCheckoutEnabled ? 'Activa el checkout de domicilios.' : '') || (cashControl.enabled ? sessionPaymentIssue || methodResolution.issue : '') || physicalIssue) : ''
   const gate = paymentGate({enabled:cashControl.enabled,known:cashControl.known,locked:cashOperationLocked,issue:cashProblem,amountIssue:quotedCheckoutIssue,baseReady:baseCashCheckout.canSubmit,baseMessage:baseCashCheckout.message,confirmed:confirmedPaymentKey===paymentConfirmKey,zero:baseCashCheckout.total===0})
@@ -1509,6 +1510,11 @@ export const useSales = ({
         id: values?.cliId,
         pCodeRef: code,
         tableId,
+        // Charging an open tab: the backend closes it in the same transaction as the sale.
+        ...(values?.tableSessionId ? {
+          tableSessionId: values.tableSessionId,
+          expectedTableSessionVersion: values.expectedTableSessionVersion ?? null
+        } : {}),
         change: submittedChange,
         valueDelivery: submittedDelivery,
         ...(deliveryCheckoutEnabled ? { delivery: deliveryCheckout.input, expectedCheckoutTotal: deliveryCheckout.totals?.checkoutTotal } : {}),
@@ -1763,6 +1769,56 @@ export const useSales = ({
    * @param {boolean} replaceCurrent - Whether to replace a non-empty current cart.
    * @returns {boolean} Whether the order was resumed successfully.
    */
+  /**
+   * Loads an open table tab into the cart to charge it. The cart must not be edited
+   * afterwards: the backend only closes the tab if the sale equals its consumption.
+   *
+   * @param session - Tab to charge (id, table, version, items, optional client).
+   * @param replaceCurrent - Replace a non-empty cart (confirmed by the UI).
+   * @returns Whether the tab was loaded.
+   */
+  const handleLoadTableSession = (
+    session: { sessionId: string; tableId: string; version: number; clientId?: string | null; items: TableSessionCartItem[] },
+    replaceCurrent = false
+  ): boolean => {
+    if (isCashOperationLocked()) return false
+    if (data.PRODUCT.length > 0 && !replaceCurrent) {
+      sendNotification({
+        title: 'Carrito ocupado',
+        backgroundColor: 'warning',
+        description: 'Confirma el reemplazo del carrito actual antes de cobrar la mesa.'
+      })
+      return false
+    }
+    let products: ReturnType<typeof tableSessionToCart>
+    try {
+      products = tableSessionToCart(session.items)
+    } catch (error) {
+      sendNotification({ title: 'Cuenta de mesa', backgroundColor: 'error', description: error instanceof Error ? error.message : 'Cuenta inválida' })
+      return false
+    }
+    if (products.length === 0) {
+      sendNotification({ title: 'Cuenta vacía', backgroundColor: 'warning', description: 'La mesa no tiene productos por cobrar.' })
+      return false
+    }
+    dispatch({
+      type: SalesActionTypes.RESTORE_PENDING_ORDER,
+      payload: { products, discountType: String(TypeDiscount.PERCENT), discountPercent: 0, discountAmount: 0 }
+    })
+    if (automaticCashChange) clearCashReceived()
+    setValues({
+      ...initialValuesState,
+      cliId: session.clientId ?? '',
+      tableId: session.tableId,
+      tableSessionId: session.sessionId,
+      // No version pin: the backend checks the sale against the tab's consumption and prices,
+      // so unrelated edits on another device (guests, note) do not block the charge.
+      expectedTableSessionVersion: null
+    })
+
+    return true
+  }
+
   const handleResumePendingOrder = (
     orderId: string,
     replaceCurrent = false
@@ -2061,6 +2117,7 @@ export const useSales = ({
     activePendingOrderId,
     handleSavePendingOrder,
     handleResumePendingOrder,
+    handleLoadTableSession,
     pendingOrders,
     activePendingOrders,
     pendingOrdersCount,

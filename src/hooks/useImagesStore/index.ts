@@ -1,5 +1,6 @@
 import { type ApolloCache, type Reference, useMutation } from '@apollo/client'
 import {
+  useEffect,
   useRef,
   useState
 } from 'react'
@@ -8,10 +9,8 @@ import {
   CREATE_BANNER_STORE,
   CREATE_LOGO,
   DELETE_ONE_BANNER_STORE,
-  DELETE_ONE_LOGO_STORE,
-  GET_ONE_BANNER_STORE
+  DELETE_ONE_LOGO_STORE
 } from '../useProductsFood/queriesStore'
-import { GET_ONE_STORE } from '../useStore/queries'
 
 import { color } from './utils'
 
@@ -23,13 +22,16 @@ type UseImageStoreProps = {
   sendNotification?: SendNotificationFn
 }
 
+const MAX_BANNER_BYTES = 5 * 1024 * 1024
+
 /**
- * Writes the store logo (`Store.Image`, a file name) into every cached `getStore`
- * result, so every view that shows the logo (side menu, banner) updates at once.
+ * Writes a field of the store (e.g. `Image` = logo, `banner`) into every cached
+ * `getStore` result, so every view that reads it updates at once without refetch.
  * @param cache - Apollo cache.
- * @param image - New file name, or '' when the logo was removed.
+ * @param field - Store field to overwrite.
+ * @param value - New file name, or '' when the image was removed.
  */
-const writeStoreImage = (cache: ApolloCache<unknown>, image: string): void => {
+const writeStoreField = (cache: ApolloCache<unknown>, field: 'Image' | 'banner', value: string): void => {
   const refs: Reference[] = []
   cache.modify({
     fields: {
@@ -38,14 +40,16 @@ const writeStoreImage = (cache: ApolloCache<unknown>, image: string): void => {
           refs.push(existing)
           return existing
         }
-        return existing != null && typeof existing === 'object' ? { ...(existing as Record<string, unknown>), Image: image } : existing
+        return existing != null && typeof existing === 'object' ? { ...(existing as Record<string, unknown>), [field]: value } : existing
       }
     }
   })
   for (const ref of refs) {
-    cache.modify({ id: cache.identify(ref), fields: { Image: () => image } })
+    cache.modify({ id: cache.identify(ref), fields: { [field]: () => value } })
   }
 }
+
+const writeStoreImage = (cache: ApolloCache<unknown>, image: string): void => writeStoreField(cache, 'Image', image)
 
 export const useImageStore = ({
   idStore,
@@ -58,23 +62,22 @@ export const useImageStore = ({
   const [{ altLogo, srcLogo }, setPreviewImgLogo] = useState(initialStateLogo)
   const [{ alt, src }, setPreviewImg] = useState(initialState)
   const fileInputRefLogo = useRef<HTMLInputElement | null>(null)
+  /** Local preview (blob:) of the banner being uploaded; revoked when replaced. */
+  const bannerBlobRef = useRef<string | null>(null)
+  const [isUpdatingBanner, setIsUpdatingBanner] = useState(false)
+
+  const releaseBannerBlob = () => {
+    if (bannerBlobRef.current) URL.revokeObjectURL(bannerBlobRef.current)
+    bannerBlobRef.current = null
+  }
+  useEffect(() => releaseBannerBlob, [])
 
   // HOOKS
   const [registerBanner] = useMutation(CREATE_BANNER_STORE, {
-    onCompleted: (data) => {
-      const { registerBanner } = data || {}
-      const { message = '', success = false } = registerBanner || {}
-      if (!success) {
-        setPreviewImg(initialState)
-        return
-      }
-      sendNotification({
-        title: success ? 'Banner subido' : 'Error al subir banner',
-        description: message,
-        backgroundColor: success ? color.success : color.error
-      })
-    }
-
+    // The response has no file name: refresh getStore so `store.banner` (and every
+    // view using it) points to the new file; awaited so the spinner covers it.
+    refetchQueries: ['getStore'],
+    awaitRefetchQueries: true
   })
   const [registerLogo] = useMutation(CREATE_LOGO, {
     onCompleted: (data) => {
@@ -97,14 +100,8 @@ export const useImageStore = ({
     }
   })
   const [deleteOneBanner] = useMutation(DELETE_ONE_BANNER_STORE, {
-    onCompleted: (data) => {
-      const { deleteOneBanner } = data || {}
-      const { message = '', success = false } = deleteOneBanner || {}
-      sendNotification({
-        title: success ? 'Logo subido' : color.error,
-        description: message,
-        backgroundColor: success ? color.success : color.error
-      })
+    update (cache, { data }) {
+      if (data?.deleteOneBanner?.success === true) writeStoreField(cache, 'banner', '')
     }
   })
   const [deleteALogoStore] = useMutation(DELETE_ONE_LOGO_STORE, {
@@ -131,38 +128,50 @@ export const useImageStore = ({
     })
   }
 
-  const handleUpdateBanner = (event: React.ChangeEvent<HTMLInputElement>) => {
+  /**
+   * Uploads a new banner. Shows the local preview at once (optimistic), keeps a
+   * busy state until the server and the cache are in sync, and restores the
+   * previous banner if anything fails.
+   * @param event - Change event of the banner file input.
+   */
+  const handleUpdateBanner = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.target
+    const file = input.files?.[0]
+    // Allow picking the same file again later.
+    input.value = ''
+    if (!file || isUpdatingBanner) return
+
+    if (!file.type.startsWith('image/')) {
+      sendNotification({ title: 'Archivo no válido', description: 'Selecciona una imagen (JPG, PNG o WebP).', backgroundColor: color.error })
+      return
+    }
+    if (file.size > MAX_BANNER_BYTES) {
+      sendNotification({ title: 'Imagen muy pesada', description: 'El banner debe pesar máximo 5 MB.', backgroundColor: color.error })
+      return
+    }
+
+    const previous = { alt, src }
+    releaseBannerBlob()
+    const blobUrl = URL.createObjectURL(file)
+    bannerBlobRef.current = blobUrl
+    setPreviewImg({ src: blobUrl, alt: file.name })
+    setIsUpdatingBanner(true)
+
     try {
-      const { files } = event.target
-      setPreviewImg(
-        files && files.length
-          ? {
-            src: URL.createObjectURL(files[0]),
-            alt: files[0].name
-          }
-          : initialState
-      )
-      if (files && files.length) {
-        registerBanner({
-          variables: {
-            input: {
-              bnImage: files[0],
-              idStore
-            }
-          },
-          update (cache) {
-            cache.modify({
-              fields: {
-                getStore (dataOld = {}) {
-                  return cache.writeQuery({ query: GET_ONE_STORE, data: dataOld })
-                }
-              }
-            })
-          }
-        })
-      }
-    } catch {
-      setPreviewImg(initialState)
+      const { data } = await registerBanner({ variables: { input: { bnImage: file, idStore } } })
+      const { success = false, message = '' } = data?.registerBanner ?? {}
+      if (!success) throw new Error(message || 'No se pudo subir el banner')
+      sendNotification({ title: 'Banner actualizado', description: message, backgroundColor: color.success })
+    } catch (error) {
+      releaseBannerBlob()
+      setPreviewImg(previous)
+      sendNotification({
+        title: 'Error al subir banner',
+        description: error instanceof Error ? error.message : 'Intenta de nuevo',
+        backgroundColor: color.error
+      })
+    } finally {
+      setIsUpdatingBanner(false)
     }
   }
   /**
@@ -213,24 +222,28 @@ export const useImageStore = ({
     })
   }
 
+  /** Removes the banner optimistically; restores it if the server rejects it. */
   const HandleDeleteBanner = async () => {
+    if (isUpdatingBanner) return
+    const previous = { alt, src }
     setPreviewImg(initialState)
-    deleteOneBanner({
-      variables: {
-        idStore
-      },
-      update (cache) {
-        cache.modify({
-          fields: {
-            getOneBanners (dataOld = []) {
-              return cache.writeQuery({ query: GET_ONE_BANNER_STORE, data: dataOld })
-            }
-          }
-        })
-      }
-    }).then(() => {
-      setPreviewImg(initialState)
-    })
+    setIsUpdatingBanner(true)
+    try {
+      const { data } = await deleteOneBanner({ variables: { idStore } })
+      const { success = false, message = '' } = data?.deleteOneBanner ?? {}
+      if (!success) throw new Error(message || 'No se pudo eliminar el banner')
+      releaseBannerBlob()
+      sendNotification({ title: 'Banner eliminado', description: message, backgroundColor: color.success })
+    } catch (error) {
+      setPreviewImg(previous)
+      sendNotification({
+        title: 'Error al eliminar banner',
+        description: error instanceof Error ? error.message : 'Intenta de nuevo',
+        backgroundColor: color.error
+      })
+    } finally {
+      setIsUpdatingBanner(false)
+    }
   }
   const onTargetClickLogo = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault()
@@ -248,6 +261,8 @@ export const useImageStore = ({
   return {
     /** A real logo is set (not the default placeholder): only then offer "Eliminar logo". */
     hasLogo: srcLogo !== initialStateLogo.srcLogo && srcLogo !== '',
+    /** Uploading or deleting the banner: show a busy overlay and block actions. */
+    isUpdatingBanner,
     fileInputRefLogo,
     src,
     alt,

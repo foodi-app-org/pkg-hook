@@ -627,9 +627,28 @@ export interface FindProductByBarcodeResult {
  *   resuelve un `FindProductByBarcodeResult`.
  */
 export const useFindProductByBarcode = () => {
-  const [runQuery, { loading, error }] = useLazyQuery(FIND_PRODUCT_BY_BARCODE, {
-    fetchPolicy: 'network-only'
-  })
+  // client.query (no useLazyQuery): repetir el MISMO código (escanear dos veces el
+  // mismo producto) con useLazyQuery puede resolver sin `data` y mostrar
+  // "No se pudo consultar el producto". client.query siempre va a la red.
+  const client = useApolloClient()
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const runQuery = useCallback(async (options: { variables: { ProBarCode: string } }) => {
+    setLoading(true)
+    setError(null)
+    try {
+      return await client.query({
+        query: FIND_PRODUCT_BY_BARCODE,
+        variables: options.variables,
+        fetchPolicy: 'network-only'
+      })
+    } catch (cause) {
+      setError(cause)
+      throw cause
+    } finally {
+      setLoading(false)
+    }
+  }, [client])
 
   const findByBarcode = useCallback(
     async (code: string): Promise<FindProductByBarcodeResult> => {
