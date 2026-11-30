@@ -28,6 +28,30 @@ export type UseLogoutReturn = {
   error: boolean
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/**
+ * Same rule as the admin login/refresh: on the LAN a `localhost` backend URL
+ * follows the page host. Otherwise logout hit another host, the HttpOnly
+ * refresh cookie was not sent and its family was never revoked.
+ * @param {string | null | undefined} raw - Configured backend URL.
+ * @returns {string} Backend URL reachable from this page.
+ */
+const resolveBackendUrl = (raw?: string | null): string => {
+  const value = String(raw ?? '').trim().replace(/\/+$/, '')
+  if (!value || typeof window === 'undefined') return value
+  try {
+    const url = new URL(value)
+    if (LOCAL_HOSTS.has(url.hostname) && !LOCAL_HOSTS.has(window.location.hostname)) {
+      url.hostname = window.location.hostname
+      return url.toString().replace(/\/+$/, '')
+    }
+  } catch {
+    return value
+  }
+  return value
+}
+
 /**
  * useLogout hook
  *
@@ -60,6 +84,9 @@ export const useLogout = ({
         path: '/',
         secure: process.env.NODE_ENV === 'production'
       })
+      // Host-only copy (older builds wrote the access token without domain):
+      // without this the token survived logout.
+      if (formattedDomain) Cookies.remove(cookieName, { path: '/' })
       // keep console logs for debugging in dev only
       if (process.env.NODE_ENV !== 'production') {
         // eslint-disable-next-line no-console
@@ -79,7 +106,7 @@ export const useLogout = ({
    */
   const revokeServerSession = async (): Promise<void> => {
     try {
-      const backendUrl = String(process.env.NEXT_PUBLIC_URL_BACK_SERVER ?? '').replace(/\/+$/, '')
+      const backendUrl = resolveBackendUrl(process.env.NEXT_PUBLIC_URL_BACK_SERVER)
       if (!backendUrl) { return }
       await fetch(`${backendUrl}/api/auth/logout`, {
         method: 'POST',
