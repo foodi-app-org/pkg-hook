@@ -23,6 +23,35 @@ import type { SendNotificationFn } from 'typesdefs'
 
 const MAX_RECENT_ORDERS = 100
 const MAX_PROCESSED_EVENTS = 500
+/** Recent orders survive reloads per store and browser (convenience; the server stays the source). */
+const PERSISTED_ORDERS = 30
+const PERSISTED_MAX_AGE_MS = 24 * 60 * 60 * 1000
+const storageKey = (idStore: string): string => `venty.recentOrders.v1:${idStore}`
+
+/**
+ * Last orders seen in this browser for a store, newer than 24 h.
+ * @param idStore - Store whose orders to read.
+ * @returns Persisted orders, or [] when storage is unavailable.
+ */
+const readPersistedOrders = (idStore: string): StoreOrder[] => {
+  if (idStore === '' || typeof window === 'undefined') return []
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(storageKey(idStore)) ?? '[]') as StoreOrder[]
+    const cutoff = Date.now() - PERSISTED_MAX_AGE_MS
+    return Array.isArray(parsed)
+      ? parsed.filter(order => order?.idStore === idStore && typeof order.pCodeRef === 'string' && Date.parse(order.receivedAt) >= cutoff)
+      : []
+  } catch {
+    return []
+  }
+}
+
+const writePersistedOrders = (idStore: string, orders: StoreOrder[]): void => {
+  if (idStore === '' || typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(storageKey(idStore), JSON.stringify(orders.slice(0, PERSISTED_ORDERS)))
+  } catch { /* private mode or full storage: keep working in memory */ }
+}
 
 /**
  * Lightweight query used to hydrate incoming events.
@@ -145,10 +174,10 @@ export const useManageNewOrder = ({
   } = useOrderStatusTypes()
 
   const [recentState, setRecentState] =
-    useState<RecentOrdersState>({
+    useState<RecentOrdersState>(() => ({
       idStore,
-      orders: []
-    })
+      orders: readPersistedOrders(idStore)
+    }))
 
   // Each store owns its own event processing scope.
   const scope = useMemo<StoreScope>(() => ({
@@ -179,10 +208,15 @@ export const useManageNewOrder = ({
 
       return {
         idStore,
-        orders: []
+        orders: readPersistedOrders(idStore)
       }
     })
   }, [idStore])
+
+  // Keep the recent list across reloads (per store).
+  useEffect(() => {
+    if (recentState.idStore === idStore) writePersistedOrders(idStore, recentState.orders)
+  }, [recentState, idStore])
 
   // --------------------------------------------------
   // Dynamic status catalog.
@@ -522,6 +556,16 @@ export const useManageNewOrder = ({
     hydrateOrder,
     refetchStatusTypes
   ])
+
+  // Restored orders: never re-announce them, and refresh the newest ones once per store.
+  const restoredFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (idStore === '' || restoredFor.current === idStore || recentState.idStore !== idStore) return
+    restoredFor.current = idStore
+    const restored = recentState.orders
+    for (const order of restored) scope.processed.add(getOrderKey(order))
+    void Promise.allSettled(restored.slice(0, 10).map(hydrateOrder))
+  }, [idStore, recentState, scope, hydrateOrder])
 
   const retryOrder = useCallback((
     pCodeRef: string
