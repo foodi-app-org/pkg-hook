@@ -55,8 +55,10 @@ describe('RT-03 bolsa: front = back', () => {
     expect(r.sent).toBe(11000)
     expect(r.rows.find(x => x[0] === 'INC_BOLSA')?.[2]).toBe(73)
   })
-  it('RT-03-02 (front): bolsa en cortesía → impuesto 0 también en el front (mismo motor)', () => {
+  it('RT-03-02 (D-14, front): bolsa en cortesía → cliente 0, INC 73 a cargo del comercio (mismo motor que el back B7B)', () => {
     const r = front({ PRODUCT: [line('bag', 100, 'INC_BOLSA', { free: true }), line('iva', 1000, 'IVA_19')] })
-    expect(r).toMatchObject({ sent: 1000, rows: [['INC_BOLSA', 0, 0], ['IVA_19', 840.34, 159.66]] })
+    expect(r).toMatchObject({ sent: 1000, rows: [['INC_BOLSA', 0, 73], ['IVA_19', 840.34, 159.66]] })
+    const two = front({ PRODUCT: [line('bag', 100, 'INC_BOLSA', { free: true, ProQuantity: 2 })] })
+    expect(two).toMatchObject({ sent: 0, rows: [['INC_BOLSA', 0, 146]] })
   })
 })

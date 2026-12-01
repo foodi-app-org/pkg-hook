@@ -56,8 +56,8 @@ export const TABLE_SESSION_FIELDS = gql`
         # TAX-3: el cobro de la mesa resuelve el impuesto con la misma regla del back.
         taxCode
         priceIncludesTax
-        # H1: impuesto efectivo del back (categoría → actividad → tienda).
-        taxPreview { code included }
+        # H1: impuesto efectivo del back (categoría → actividad → tienda). D-13: source UNCLASSIFIED = sin clasificar.
+        taxPreview { code included source }
         pState
         getOneTags { nameTag }
       }

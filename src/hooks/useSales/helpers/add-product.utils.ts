@@ -111,7 +111,7 @@ export const addToCartFunc = ({
       taxCode: product.taxCode ?? null,
       priceIncludesTax: product.priceIncludesTax ?? null,
       // H1: impuesto efectivo del back (categoría/actividad), que el POS no puede derivar solo.
-      ...effectiveTaxFields(product as { taxPreview?: { code?: string | null; included?: boolean | null } | null })
+      ...effectiveTaxFields(product as { taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null })
     }
 
     const nextProducts = [...state.PRODUCT, newProduct]

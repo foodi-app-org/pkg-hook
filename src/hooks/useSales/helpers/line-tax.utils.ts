@@ -26,18 +26,21 @@ export interface ProductTaxFields {
    */
   effectiveTaxCode?: string | null
   effectiveTaxIncluded?: boolean | null
+  /** D-13: derivado de `taxPreview.source` UNCLASSIFIED; solo para avisar (nunca va al input de la venta). */
+  unclassifiedTax?: boolean
 }
 
 /**
  * Campos efectivos desde el `taxPreview` del producto (GraphQL ProductFood).
- * @param product producto con `taxPreview { code included }`.
- * @returns código e "incluido" efectivos; null si no hay vista previa.
+ * @param product producto con `taxPreview { code included source }`.
+ * @returns código e "incluido" efectivos (null si no hay vista previa) y el flag D-13 sin clasificar.
  */
 export const effectiveTaxFields = (
-  product: { taxPreview?: { code?: string | null; included?: boolean | null } | null } | null | undefined
-): { effectiveTaxCode: string | null; effectiveTaxIncluded: boolean | null } => ({
+  product: { taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null | undefined
+): { effectiveTaxCode: string | null; effectiveTaxIncluded: boolean | null; unclassifiedTax: boolean } => ({
   effectiveTaxCode: product?.taxPreview?.code ?? null,
-  effectiveTaxIncluded: product?.taxPreview?.included ?? null
+  effectiveTaxIncluded: product?.taxPreview?.included ?? null,
+  unclassifiedTax: isUnclassifiedTax(product)
 })
 
 // '' o espacios = sin código (igual que blankToNull del back).
@@ -105,3 +108,15 @@ export const withCartTaxes = <T extends ProductTaxFields>(
     return { products: list as Array<T & { tax?: LineTax }>, issue: e instanceof Error ? e.message : 'Impuesto no resoluble', active: true }
   }
 }
+
+/**
+ * D-13 (RT-03-04): la línea se vende como NO_GRAVADO por falta de clasificación (el back marca
+ * `taxPreview.source` UNCLASSIFIED). Solo para avisar en el POS; nunca bloquea la venta.
+ * La línea del carrito guarda solo el flag derivado `unclassifiedTax` (effectiveTaxFields); el input
+ * de la mutación es una proyección explícita (toSaleLineInput) y no lo envía.
+ * @param product producto con `taxPreview { source }`.
+ * @returns true si el impuesto efectivo es el NO_GRAVADO sin clasificar.
+ */
+export const isUnclassifiedTax = (
+  product: { taxPreview?: { source?: string | null } | null } | null | undefined
+): boolean => product?.taxPreview?.source === 'UNCLASSIFIED'

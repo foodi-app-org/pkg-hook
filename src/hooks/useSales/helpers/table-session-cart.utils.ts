@@ -23,7 +23,7 @@ export interface TableSessionCartItem {
   extras?: Array<{ exPid: string; name: string; unitPrice: string; quantity: number }> | null
   optionals?: unknown
   /** Producto del catálogo: solo se usan sus campos fiscales (TAX-3). */
-  product?: { taxCode?: string | null; priceIncludesTax?: boolean | null; taxPreview?: { code?: string | null; included?: boolean | null } | null } | null
+  product?: { taxCode?: string | null; priceIncludesTax?: boolean | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null
 }
 
 export interface TableSessionCartProduct {
@@ -48,6 +48,8 @@ export interface TableSessionCartProduct {
   /** H1: impuesto efectivo del back (`taxPreview`); null = sin vista previa. */
   effectiveTaxCode: string | null
   effectiveTaxIncluded: boolean | null
+  /** D-13: producto sin clasificación tributaria (aviso en el POS). */
+  unclassifiedTax: boolean
 }
 
 /**

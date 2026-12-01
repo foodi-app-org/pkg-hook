@@ -13,7 +13,7 @@ export const PRICING_CHANGED_MESSAGE = 'Los impuestos o precios cambiaron; revis
 export const isPricingMismatch = (errors: ReadonlyArray<{ type?: string | null } | null> | null | undefined): boolean =>
   Array.isArray(errors) && errors.some(error => error?.type === 'pricing.mismatch')
 
-export type FreshProduct = { ProPrice?: unknown; pName?: string | null; taxPreview?: { code?: string | null; included?: boolean | null } | null } | null | undefined
+export type FreshProduct = { ProPrice?: unknown; pName?: string | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null | undefined
 
 export interface PriceChange { pId: string; pName: string; from: number; to: number }
 
@@ -26,6 +26,7 @@ type RefreshableLine = {
   free?: boolean
   effectiveTaxCode?: string | null
   effectiveTaxIncluded?: boolean | null
+  unclassifiedTax?: boolean
 }
 
 const freshUnitPrice = (product: FreshProduct): number | null => {
@@ -60,7 +61,8 @@ export const withFreshTaxFields = <T extends RefreshableLine>(
     const fields = effectiveTaxFields(product)
     const unit = freshUnitPrice(product)
     const priceChanged = unit !== null && Number(line.unitPrice) !== unit
-    const taxChanged = (line.effectiveTaxCode ?? null) !== fields.effectiveTaxCode || (line.effectiveTaxIncluded ?? null) !== fields.effectiveTaxIncluded
+    const taxChanged = (line.effectiveTaxCode ?? null) !== fields.effectiveTaxCode || (line.effectiveTaxIncluded ?? null) !== fields.effectiveTaxIncluded ||
+      (line.unclassifiedTax ?? false) !== fields.unclassifiedTax
     if (!priceChanged && !taxChanged) return line
     changed = true
     if (!priceChanged || unit === null) return { ...line, ...fields }

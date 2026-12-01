@@ -4,7 +4,8 @@ import { minor, moneyNumber } from 'exact-cart-totals'
 import { applyDiscountToCart, TypeDiscount } from './apply-discount-to-cart.utils'
 import { auditCart } from './cart-integrity.utils'
 import { exactMerchandise, exactTaxAddedMinor } from './exact-merchandise'
-import { resolveCartLineTax, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
+import { effectiveTaxFields, resolveCartLineTax, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
+import { withFreshTaxFields } from './pricing-mismatch.utils'
 import { tableSessionToCart } from './table-session-cart.utils'
 
 const CATALOG = [
@@ -154,5 +155,26 @@ describe('H1/H2: impuesto efectivo del back (categoría → actividad → tienda
     const cart = tableSessionToCart([{ itemId: 'i1', pId: 'p1', productName: 'A', quantity: 1, unitPrice: '10000.00', status: 'ACTIVE', product: { taxCode: null, priceIncludesTax: null, taxPreview: { code: 'INC_8', included: false } } }] as never)
     expect(cart[0]).toMatchObject({ effectiveTaxCode: 'INC_8', effectiveTaxIncluded: false })
     expect(submitted({ PRODUCT: cart }, IVA_EXCL).sent).toBe(10800)
+  })
+})
+
+describe('D-13 isUnclassifiedTax', () => {
+  it('true solo con taxPreview.source UNCLASSIFIED; el NO_GRAVADO legal no avisa', () => {
+    const { isUnclassifiedTax } = require('./line-tax.utils') as typeof import('./line-tax.utils')
+    expect(isUnclassifiedTax({ taxPreview: { source: 'UNCLASSIFIED' } })).toBe(true)
+    expect(isUnclassifiedTax({ taxPreview: { source: 'PRODUCT' } })).toBe(false)
+    expect(isUnclassifiedTax({ taxPreview: null })).toBe(false)
+    expect(isUnclassifiedTax(null)).toBe(false)
+  })
+  it('effectiveTaxFields, addToCart (mesa) y el refresco de precios propagan el flag unclassifiedTax', () => {
+    const unclassified = { taxPreview: { code: 'NO_GRAVADO', included: true, source: 'UNCLASSIFIED' } }
+    expect(effectiveTaxFields(unclassified)).toEqual({ effectiveTaxCode: 'NO_GRAVADO', effectiveTaxIncluded: true, unclassifiedTax: true })
+    expect(effectiveTaxFields({ taxPreview: { code: 'NO_GRAVADO', included: true, source: 'PRODUCT' } }).unclassifiedTax).toBe(false)
+    const [line] = tableSessionToCart([{ itemId: 'i1', pId: 'p1', productName: 'A', quantity: 1, unitPrice: '10000.00', status: 'ACTIVE', product: { taxCode: null, priceIncludesTax: null, ...unclassified } }] as never)
+    expect(line.unclassifiedTax).toBe(true)
+    // Se clasifica como NO_GRAVADO explícito: mismo código, pero el aviso debe apagarse.
+    const fresh = new Map([['p1', { ProPrice: 10000, taxPreview: { code: 'NO_GRAVADO', included: true, source: 'PRODUCT' } }]])
+    const refreshed = withFreshTaxFields([line], fresh)
+    expect(refreshed.products[0].unclassifiedTax).toBe(false)
   })
 })

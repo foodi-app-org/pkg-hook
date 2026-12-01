@@ -12,6 +12,7 @@ import { isPendingSaleClosed, PENDING_SALE_CLOSED_MESSAGE } from './helpers/pend
 import { type FreshProduct, isPricingMismatch, PRICING_CHANGED_MESSAGE, pricingRefreshMessage, withFreshTaxFields } from './helpers/pricing-mismatch.utils'
 import { type TableSessionCartItem, tableSessionToCart } from './helpers/table-session-cart.utils'
 import { sellableStock } from './helpers/sellable-stock.utils'
+import { toExtraInput, toOptionalInput, toSaleLineInput } from './helpers/extra-input.utils'
 import { reservationCredit, withOwnReservation } from './helpers/own-reservation.utils'
 import { roundingApplies, roundingSignature, useCashRoundingConsent } from './helpers/useCashRoundingConsent'
 import { REFERENCE_REQUIRED_KINDS, buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
@@ -61,6 +62,7 @@ import { clearNonCashChange, dispatchWithPaymentChange, hasUnresolvedChange, pay
 
 import { addToCartFunc } from './helpers/add-product.utils'
 import { applyDiscountToCart, getDiscountableSubtotal, reconcileUnavailableDiscount, reapplyActiveDiscount, TypeDiscount, type CartLineTaxes } from './helpers/apply-discount-to-cart.utils'
+import { COURTESY_FORBIDDEN_MESSAGE, discountPolicyViolation, type DiscountPolicy } from './helpers/discount-policy.utils'
 import { initialStateSales, SalesActionTypes } from './helpers/constants'
 import { decrementExtra, removeExtra } from './helpers/extras.utils'
 import { filterChecked } from './helpers/filterChecked'
@@ -101,6 +103,7 @@ import type { AlertBoxType, Product, ExtProductFoodOptional, ExtProductFoodsAll 
 import { useManageQueryParams } from '../useManageQueryParams'
 import { stripTypename } from '@apollo/client/utilities'
 export { SalesActionTypes } from './helpers/constants'
+export type { DiscountPolicy } from './helpers/discount-policy.utils'
 
 export const useSales = ({
   disabled = false,
@@ -111,8 +114,9 @@ export const useSales = ({
   automaticCashChange: requestedAutomaticCashChange = false,
   deliveryCheckoutEnabled = false,
   cashManagementEnabled = false,
-  cashPollingEnabled = false
-}: UseSalesProps & { automaticCashChange?: boolean; deliveryCheckoutEnabled?: boolean; cashManagementEnabled?: boolean; cashPollingEnabled?: boolean }) => {
+  cashPollingEnabled = false,
+  discountPolicy
+}: UseSalesProps & { automaticCashChange?: boolean; deliveryCheckoutEnabled?: boolean; cashManagementEnabled?: boolean; cashPollingEnabled?: boolean; discountPolicy?: DiscountPolicy }) => {
   const automaticCashChange = requestedAutomaticCashChange || deliveryCheckoutEnabled
   const keyToSaveData = String(process.env.NEXT_LOCAL_SALES_STORE)
   const saveDataState = JSON.parse(Cookies.get(keyToSaveData) ?? '[]')
@@ -736,6 +740,12 @@ export const useSales = ({
         // became free leaves the discountable base, and one that stopped being
         // free rejoins it. reapplyActiveDiscount is a no-op when no discount is
         // active, so normal carts are unaffected.
+        // D-12: without orders.approve a courtesy cannot be turned ON (turning it off is always allowed).
+        const turningOn = !(state.PRODUCT ?? []).some((item: { pId?: unknown; free?: unknown }) => item?.pId === action.payload?.pId && item?.free === true)
+        if (turningOn && discountPolicy && !discountPolicy.canApprove) {
+          sendNotification({ title: 'Cortesía no permitida', backgroundColor: 'warning', description: COURTESY_FORBIDDEN_MESSAGE })
+          return state
+        }
         const toggled = toggleFreeProducts(state, action.payload, productsFood)
         return automaticCashChange ? toggled : reapplyActiveDiscount(toggled, lineTaxesOf(toggled.PRODUCT))
       }
@@ -780,6 +790,12 @@ export const useSales = ({
         }
       case SalesActionTypes.PAYMENT_METHOD: return paymentMethod(state, action)
       case SalesActionTypes.APPLY_DISCOUNT: {
+        // D-12: without orders.approve the discount is capped at StoreSettings.maxDiscountPercent (the back decides).
+        const capViolation = discountPolicyViolation(discountPolicy, { type: String(action.payload?.type ?? TypeDiscount.PERCENT), value: Number(action.payload?.value) }, getDiscountableSubtotal(state, lineTaxesOf(state.PRODUCT)))
+        if (capViolation) {
+          sendNotification({ title: 'Descuento no permitido', backgroundColor: 'warning', description: capViolation })
+          return state
+        }
         return applyDiscountToCart(
           state,
           action.payload,
@@ -1228,34 +1244,11 @@ export const useSales = ({
 
   const arrayProduct = useMemo(() => {
     if (!Array.isArray(data.PRODUCT) || data.PRODUCT.length === 0) return []
-    return data.PRODUCT.map((product: any) => {
-      // Only include complementos the customer actually selected (quantity >= 1).
-      // Extras that live in the product's list but were never added have
-      // quantity null/0; sending them makes the backend validator reject the
-      // whole sale ("dataExtra[n].quantity is required"). Filtering here keeps
-      // the payload to the real selection.
-      const filteredDataExtra = (Array.isArray(product?.dataExtra) ? product.dataExtra : [])
-        .filter((extra: any) => Number(extra?.quantity) >= 1)
-        .map(({ ...rest }) => ({ ...rest }))
-      // Re-filter at the payload boundary, including restored cookies/pending orders.
-      const dataOptional = filterSelectedOptionals(product?.dataOptional as ExtProductFoodOptional[] | undefined)
-      return {
-        pId: product.pId,
-        refCodePid: RandomCode(20),
-        id: values?.cliId,
-        cantProducts: Number.parseInt(String(product?.ProQuantity ?? 0)),
-        comments: product?.comment ?? '',
-        dataOptional: dataOptional ?? [],
-        dataExtra: filteredDataExtra,
-        // Precio unitario real del producto. Cuando el item está marcado como
-        // gratis (free === true) el reducer ya puso ProPrice en 0, pero igual
-        // enviamos el flag `free` para que el backend sepa que es cortesía y
-        // excluya el valor real del producto de contaduría/reportes/venta del
-        // día y venta general de la tienda.
-        ProPrice: product.ProPrice,
-        free: Boolean(product?.free)
-      }
-    })
+    return data.PRODUCT.map((product: any) => ({
+      ...toSaleLineInput(product),
+      refCodePid: RandomCode(20),
+      id: values?.cliId
+    }))
   }, [data.PRODUCT, values?.cliId])
 
   const finalArrayProduct = useMemo(() => {
@@ -1671,14 +1664,10 @@ export const useSales = ({
     const input = stripTypename(
       finalArrayProduct.map((item) => ({
         ...item,
-        dataOptional: filterSelectedOptionals(item.dataOptional),
-        dataExtra: (item.dataExtra ?? []).map((extra: any) => {
-          const cleanExtra = { ...extra }
-
-          delete cleanExtra.originalNewExtraPrice
-
-          return cleanExtra
-        }),
+        dataOptional: filterSelectedOptionals(item.dataOptional).map((group: any) => toOptionalInput(group)),
+        // Solo los campos de ExtProductFoodInput: el catálogo trae reservedStock/availableStock
+        // y GraphQL rechaza la venta completa por campos de input desconocidos.
+        dataExtra: (item.dataExtra ?? []).map((extra: any) => toExtraInput(extra)),
         shoppingCartRefCode
       }))
     )
@@ -2185,7 +2174,7 @@ export const useSales = ({
     totalProductPrice: automaticCashChange || cartTaxes.active ? totalProductsPrice : totalProductPrice,
     // TAX-3.4: carrito con el impuesto por línea y totales del motor (desglose del checkout).
     taxedCart: cartTaxes.products,
-    cartTaxTotals: cartTaxes.active && exactCart.totals?.taxSummary ? { taxIncluded: exactCart.totals.taxIncluded ?? 0, taxAdded: exactCart.totals.taxAdded ?? 0, taxSummary: exactCart.totals.taxSummary } : null,
+    cartTaxTotals: cartTaxes.active && exactCart.totals?.taxSummary ? { taxIncluded: exactCart.totals.taxIncluded ?? 0, taxAdded: exactCart.totals.taxAdded ?? 0, taxSummary: exactCart.totals.taxSummary, ...(exactCart.totals.taxBorneByMerchant ? { taxBorneByMerchant: exactCart.totals.taxBorneByMerchant } : {}) } : null,
     saveDataState,
     product,
     data,

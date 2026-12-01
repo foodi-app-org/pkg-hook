@@ -47,7 +47,7 @@ export interface TableSessionProduct {
   /** TAX-3: el precio incluye el impuesto (null = hereda de la tienda). */
   priceIncludesTax?: boolean | null
   /** H1: impuesto efectivo resuelto por el back (null con impuestos desactivados). */
-  taxPreview?: { code?: string | null; included?: boolean | null } | null
+  taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null
   pState?: number | null
   getOneTags?: { nameTag?: string | null } | null
 }
