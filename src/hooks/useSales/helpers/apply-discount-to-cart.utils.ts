@@ -1,4 +1,6 @@
-import { moneyCents, percentMoneyCents } from './money-minor.utils'
+import type { LineTax } from 'exact-cart-totals'
+
+import { moneyCents, multiplyMoneyCents, percentMoneyCents } from './money-minor.utils'
 import { hasPricingSources, fromMoneyCents, isCourtesyProduct, resolveBaseLineTotal, resolveExtraBaseTotal, restoreProductPricing, toMoneyCents } from './pricing.utils'
 
 export enum TypeDiscount { PERCENT = 'PERCENT', AMOUNT = 'AMOUNT' }
@@ -23,31 +25,47 @@ export function allocateCents(bases: number[], requested: number): number[] {
   return allocations
 }
 
-/** Same discountable base used by the allocator and by the POS UI. */
-const buildDiscountLines = (state: { PRODUCT?: unknown } | null | undefined) => {
+/** Impuesto efectivo por línea (mismo índice que PRODUCT), resuelto con withCartTaxes. */
+export type CartLineTaxes = readonly (LineTax | null | undefined)[] | null | undefined
+
+/**
+ * Impuesto PER_UNIT incluido (bolsa): monto fijo dentro del precio que el descuento no puede reducir.
+ * Misma regla que exact-cart-totals (cart-totals.ts `fixedTax`/`eligible`).
+ * @param tax impuesto de la línea.
+ * @param quantity cantidad de la línea.
+ * @param free cortesía (no tiene base descontable).
+ * @returns centavos no descontables; 0 si no aplica.
+ */
+export const includedFixedTaxCents = (tax: LineTax | null | undefined, quantity: unknown, free: boolean): number =>
+  free || tax?.kind !== 'PER_UNIT' || !tax.included ? 0 : multiplyMoneyCents(tax.amountPerUnit, quantity) ?? 0
+
+// Same discountable base used by the allocator and by the POS UI.
+const buildDiscountLines = (state: { PRODUCT?: unknown } | null | undefined, lineTaxes?: CartLineTaxes) => {
   const products: any[] = Array.isArray(state?.PRODUCT) ? state.PRODUCT : []
-  const lines = products.map(product => {
+  const lines = products.map((product, i) => {
     const free = isCourtesyProduct(product.free)
     const base = toMoneyCents(resolveBaseLineTotal(product))
     const extras: any[] = Array.isArray(product.dataExtra) ? product.dataExtra : []
     const prices = extras.map(ex => toMoneyCents(resolveExtraBaseTotal(ex)))
-    const discountable = free ? 0 : base + prices.reduce((sum, p) => sum + p, 0)
+    const gross = base + prices.reduce((sum, p) => sum + p, 0)
+    const discountable = free ? 0 : Math.max(0, gross - includedFixedTaxCents(lineTaxes?.[i], product.ProQuantity, free))
     return { product, free, base, extras, prices, discountable }
   })
   return lines
 }
 
-export const getDiscountableSubtotal = (state: { PRODUCT?: unknown } | null | undefined): number => {
+export const getDiscountableSubtotal = (state: { PRODUCT?: unknown } | null | undefined, lineTaxes?: CartLineTaxes): number => {
   if (!hasPricingSources(state?.PRODUCT)) return 0
-  const gross = buildDiscountLines(state).reduce((sum, line) => sum + line.discountable, 0)
+  const gross = buildDiscountLines(state, lineTaxes).reduce((sum, line) => sum + line.discountable, 0)
   return Number.isSafeInteger(gross) && gross > 0 ? fromMoneyCents(gross) : 0
 }
 
 /** Preserve the existing global-discount scope: courtesy parents are excluded;
  * their selected extras are charged at full price, NOT gifted or discounted.
  * For paid parents, keep the original base-first, then extras allocation rule.
+ * @param lineTaxes impuesto por línea (DSC-3).
  */
-export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNotification?: Notify) => {
+export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNotification?: Notify, lineTaxes?: CartLineTaxes) => {
   const type = String(payload?.type ?? TypeDiscount.PERCENT).toUpperCase()
   const value = Number(payload?.value)
   if (![TypeDiscount.PERCENT, TypeDiscount.AMOUNT].includes(type as TypeDiscount) || !Number.isFinite(value) || value < 0 || (type === TypeDiscount.PERCENT && value > 100)) {
@@ -58,7 +76,7 @@ export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNo
     sendNotification?.({ title: 'Importes inválidos', backgroundColor: 'warning', description: 'No se puede recalcular sin precios originales válidos. Revisa los productos del carrito.' })
     return state
   }
-  const lines = buildDiscountLines(state)
+  const lines = buildDiscountLines(state, lineTaxes)
   const gross = lines.reduce((sum, line) => sum + line.discountable, 0)
   if (!Number.isSafeInteger(gross)) {
     sendNotification?.({ title: 'Error', backgroundColor: 'error', description: 'El importe supera el rango seguro de cálculo.' })
@@ -101,7 +119,7 @@ export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNo
       ProPrice: fromMoneyCents(line.base - onBase),
       ...(Array.isArray(line.product.dataExtra) ? { dataExtra: extras } : {}),
       discountAmount: fromMoneyCents(allocated),
-      discountPercent: line.discountable > 0 ? Number((allocated / line.discountable * 100).toFixed(4)) : 0
+      discountPercent: line.discountable > 0 ? Math.round(allocated / line.discountable * 1_000_000) / 10_000 : 0
     }
   })
   if (applied > 0) {
@@ -114,12 +132,13 @@ export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNo
   return { ...state, PRODUCT: nextProducts, discountType: applied > 0 ? type : TypeDiscount.PERCENT, discountPercent: applied > 0 && type === TypeDiscount.PERCENT ? value : 0, discountAmount: fromMoneyCents(applied), discountBreakdown: applied ? breakdown : [] }
 }
 
-/** Repairs old cart / pending-order data only for courtesy lines when no discount is active. */
-export const reapplyActiveDiscount = (state: any): any => {
+/** Repairs old cart / pending-order data only for courtesy lines when no discount is active. * @param lineTaxes impuesto por línea (DSC-3).
+ */
+export const reapplyActiveDiscount = (state: any, lineTaxes?: CartLineTaxes): any => {
   if (!hasPricingSources(state?.PRODUCT)) return state
   const type = state?.discountType === TypeDiscount.AMOUNT ? TypeDiscount.AMOUNT : TypeDiscount.PERCENT
   const value = Number(type === TypeDiscount.AMOUNT ? state?.discountAmount : state?.discountPercent)
-  if (Number.isFinite(value) && value > 0) return applyDiscountToCart(state, { type, value })
+  if (Number.isFinite(value) && value > 0) return applyDiscountToCart(state, { type, value }, undefined, lineTaxes)
   let changed = false
   const products = Array.isArray(state?.PRODUCT) ? state.PRODUCT.map((p: any) => {
     if (!isCourtesyProduct(p.free)) return p
@@ -133,11 +152,12 @@ export const reapplyActiveDiscount = (state: any): any => {
 /** Clear stale discount metadata when the last eligible line disappears.
  * Do not clear a valid 100% discount: its pre-discount base is still positive.
  * All other cart changes retain their existing pricing behavior.
+ * @param lineTaxes impuesto por línea (DSC-3).
  */
-export const reconcileUnavailableDiscount = <T extends { PRODUCT?: unknown; discountPercent?: number; discountAmount?: number }>(state: T): T => {
+export const reconcileUnavailableDiscount = <T extends { PRODUCT?: unknown; discountPercent?: number; discountAmount?: number }>(state: T, lineTaxes?: CartLineTaxes): T => {
   const percent = Number(state.discountPercent ?? 0)
   const amount = Number(state.discountAmount ?? 0)
   if (percent <= 0 && amount <= 0) return state
-  if (getDiscountableSubtotal(state) > 0 && amount > 0) return state
-  return applyDiscountToCart(state, { type: TypeDiscount.PERCENT, value: 0 }) as T
+  if (getDiscountableSubtotal(state, lineTaxes) > 0 && amount > 0) return state
+  return applyDiscountToCart(state, { type: TypeDiscount.PERCENT, value: 0 }, undefined, lineTaxes) as T
 }

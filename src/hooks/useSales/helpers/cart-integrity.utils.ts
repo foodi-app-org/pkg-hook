@@ -1,6 +1,6 @@
 import { addCents, moneyCents, settledMoneyCents, multiplyMoneyCents, percentMoneyCents, sumMoneyCents } from './money-minor.utils'
 import { hasPricingSources, isCourtesyProduct } from './pricing.utils'
-import { applyDiscountToCart, reapplyActiveDiscount, reconcileUnavailableDiscount, TypeDiscount } from './apply-discount-to-cart.utils'
+import { applyDiscountToCart, includedFixedTaxCents, reapplyActiveDiscount, reconcileUnavailableDiscount, TypeDiscount, type CartLineTaxes } from './apply-discount-to-cart.utils'
 
 /** Independently check line-item prices, discounts and the cash bridge.
  * Never count an invalid price as a free product. Never silently repair here.
@@ -33,7 +33,8 @@ const debugNumber = (value: unknown): string | null => {
   const text = String(value).trim()
   return text.length <= 100 && /^[+-]?\d+(?:[.,]\d+)?(?:e[+-]?\d+)?$/i.test(text) ? text : null
 }
-export function auditCart(state: { PRODUCT?: unknown; discountType?: unknown; discountAmount?: unknown; discountPercent?: unknown }): CartIntegrity {
+// lineTaxes: impuesto por línea (withCartTaxes); la bolsa incluida no es descontable (DSC-3).
+export function auditCart(state: { PRODUCT?: unknown; discountType?: unknown; discountAmount?: unknown; discountPercent?: unknown }, lineTaxes?: CartLineTaxes): CartIntegrity {
   const issues: string[] = []
   const lines: CartIntegrityLine[] = []
   let gross = 0, eligible = 0, net = 0, lineDiscount = 0
@@ -78,7 +79,7 @@ export function auditCart(state: { PRODUCT?: unknown; discountType?: unknown; di
     }
     gross = add(gross, rowGross, 'Bruto')
     net = add(net, rowNet, 'Neto')
-    if (!free) eligible = add(eligible, rowGross, 'Base descontable')
+    if (!free) eligible = add(eligible, Math.max(0, rowGross - includedFixedTaxCents(lineTaxes?.[i], product.ProQuantity, free)), 'Base descontable')
     lines.push({ index: i + 1, courtesy: free, quantity: Number.isFinite(q) ? q : null,
       grossCents: rowGross, netCents: rowNet, expectedDiscountCents: rowNet <= rowGross ? rowGross - rowNet : null,
       reportedDiscountCents: settledMoneyCents(product.discountAmount ?? 0), baseGrossCents: baseGross,
@@ -114,13 +115,14 @@ export function validateDiscountPayload(type: string, value: number): string {
 
 /** The reducer calls this only for price-affecting actions, after stock checks.
  * Rebuild the current discount from original bases, never from discounted net.
- * Reject stale visual-only discounts (percentage with no confirmed amount). */
-export function repriceCartAfterMutation<T extends { PRODUCT?: unknown; discountAmount?: number; discountPercent?: number }>(state: T): T {
+ * Reject stale visual-only discounts (percentage with no confirmed amount).
+ * @param lineTaxes impuesto por línea (DSC-3). */
+export function repriceCartAfterMutation<T extends { PRODUCT?: unknown; discountAmount?: number; discountPercent?: number }>(state: T, lineTaxes?: CartLineTaxes): T {
   if (!hasPricingSources(state.PRODUCT)) return state
-  const reconciled = reconcileUnavailableDiscount(state)
+  const reconciled = reconcileUnavailableDiscount(state, lineTaxes)
   return Number(reconciled.discountAmount) > 0
-    ? reapplyActiveDiscount(reconciled) as T
-    : applyDiscountToCart(reconciled, { type: TypeDiscount.PERCENT, value: 0 }) as T
+    ? reapplyActiveDiscount(reconciled, lineTaxes) as T
+    : applyDiscountToCart(reconciled, { type: TypeDiscount.PERCENT, value: 0 }, undefined, lineTaxes) as T
 }
 
 /** The GraphQL payload independently contains line net prices and extra totals.

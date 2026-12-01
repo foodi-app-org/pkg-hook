@@ -1,4 +1,4 @@
-import { activityAction, floorReloadEvent } from './index'
+import { activityAction, floorReloadEvent, requestKeyFor } from './index'
 
 describe('floorReloadEvent', () => {
   it.each(['TABLE_LINKED', 'TABLE_UNLINKED', 'TABLE_SESSIONS_MERGED', 'TABLE_ITEMS_MOVED'])('%s reloads the floor', type => {
@@ -34,5 +34,14 @@ describe('activityAction — orden real del manejador de tiempo real', () => {
     expect(activityAction(event('TABLE_SESSION_ASSIGNED', 's3', 1), versions)).toBe('reload')
     expect(activityAction(event('TABLE_CATALOG_CHANGED', null, null), versions)).toBe('reload')
     expect(activityAction(event('TABLE_SALE_REGISTERED', null, null), versions)).toBe('skip')
+  })
+})
+
+describe('requestKeyFor: reintento idempotente de open/addItems', () => {
+  it('usa la clave del intento del llamador; sin ella genera una nueva por llamada', () => {
+    expect(requestKeyFor({ requestKey: 'pos-1' })).toBe('pos-1')
+    const a = requestKeyFor({})
+    expect(a).toMatch(/^tbl-/)
+    expect(requestKeyFor({})).not.toBe(a)
   })
 })

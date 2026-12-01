@@ -2,6 +2,7 @@
 import { SalesReducerAction, SalesState } from '../types'
 
 import { isStockInsufficient } from './isStockInsufficient'
+import { effectiveTaxFields } from './line-tax.utils'
 import { recalculateCounter } from './recalculateCounter.utils'
 import { sellableStock } from './sellable-stock.utils'
 
@@ -105,7 +106,12 @@ export const addToCartFunc = ({
       ProDescuento,
       ProQuantity: 1,
       oldQuantity: 1,
-      free: false
+      free: false,
+      // TAX-3: null = hereda de la tienda (se resuelve en useSales con withCartTaxes).
+      taxCode: product.taxCode ?? null,
+      priceIncludesTax: product.priceIncludesTax ?? null,
+      // H1: impuesto efectivo del back (categoría/actividad), que el POS no puede derivar solo.
+      ...effectiveTaxFields(product as { taxPreview?: { code?: string | null; included?: boolean | null } | null })
     }
 
     const nextProducts = [...state.PRODUCT, newProduct]

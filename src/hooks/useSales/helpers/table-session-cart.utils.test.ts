@@ -22,6 +22,20 @@ describe('tableSessionToCart', () => {
   })
 })
 
+describe('tableSessionToCart MON-3 (decimal exacto)', () => {
+  it('1,005 no se redondea con error binario: 1.005 × 1 se rechaza (fracción de centavo)', () => {
+    expect(() => tableSessionToCart([{ pId: 'x', productName: 'X', quantity: 1, unitPrice: '1.005', status: 'ACTIVE' }])).toThrow('Importe inválido')
+  })
+  it('0,10 × 3 = 0,30 y 1.190.000,10 × 7 = 8.330.000,70 exactos', () => {
+    const [a] = tableSessionToCart([{ pId: 'a', productName: 'A', quantity: 3, unitPrice: '0.10', status: 'ACTIVE',
+      extras: [{ exPid: 'e', name: 'E', unitPrice: '0.10', quantity: 1 }, { exPid: 'e', name: 'E', unitPrice: '0.10', quantity: 2 }] }])
+    expect(a.ProPrice).toBe(0.3)
+    expect(a.dataExtra[0].newExtraPrice).toBe(0.3)
+    const [b] = tableSessionToCart([{ pId: 'b', productName: 'B', quantity: 7, unitPrice: '1190000.10', status: 'ACTIVE' }])
+    expect(b.ProPrice).toBe(8330000.7)
+  })
+})
+
 describe('cartToTableItems', () => {
   it('envía solo extras y opcionales seleccionados, con la observación', () => {
     const items = cartToTableItems([

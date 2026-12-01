@@ -1,4 +1,4 @@
-import { useMutation } from '@apollo/client'
+import { useApolloClient, useMutation } from '@apollo/client'
 
 import { EDIT_PRODUCT } from './queriesStore'
 
@@ -12,6 +12,7 @@ export const useEditProduct = ({
     return args 
   }
 }: UseEditProductOptions = {}) => {
+  const client = useApolloClient()
   const [editProductFoods, { loading, error }] = useMutation(EDIT_PRODUCT, {
     onCompleted: (data) => {
       const { editProductFoods } = data
@@ -34,6 +35,8 @@ export const useEditProduct = ({
         }
       }
       if (success) {
+        // R9.08: el catálogo cacheado (impuesto/precio del producto) no sobrevive a la edición; el POS lo relee.
+        try { for (const fieldName of ['productFoodsAll', 'productFoodsOne']) client.cache.evict({ id: 'ROOT_QUERY', fieldName }); client.cache.gc() } catch { /* cache is not authoritative */ }
         sendNotification({
           title: 'Éxito',
           description: `${message}`,

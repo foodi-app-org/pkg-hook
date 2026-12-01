@@ -1,6 +1,11 @@
 import { ProductUpload } from '..'
+import { EXCEL_TAX_PERCENT_HEADERS, readExcelTaxCode, TAX_CODES } from '../../useTaxes/helpers'
 
-export const validateProductDataExcel = (product: ProductUpload, productIndex: number) => {
+export const validateProductDataExcel = (
+  product: ProductUpload,
+  productIndex: number,
+  validTaxCodes: readonly string[] = TAX_CODES
+) => {
   const expectedHeaders = [
     {
       name: 'NOMBRE',
@@ -42,11 +47,12 @@ export const validateProductDataExcel = (product: ProductUpload, productIndex: n
       required: false,
       types: ['string', 'number']
     },
-    {
-      name: 'IMPUESTO (%)',
+    // vat legacy: 'IMPUESTO (%)' (plantilla) y 'TAX (%)' son alias.
+    ...EXCEL_TAX_PERCENT_HEADERS.map(name => ({
+      name,
       required: false,
       types: ['number', 'string']
-    }
+    }))
   ]
 
   const errors: string[] = []
@@ -70,6 +76,12 @@ export const validateProductDataExcel = (product: ProductUpload, productIndex: n
       }
     }
   })
+
+  // Categoría fiscal opcional: debe ser un código del catálogo.
+  const taxCode = readExcelTaxCode(product as unknown as Record<string, unknown>)
+  if (taxCode !== null && !validTaxCodes.includes(taxCode)) {
+    errors.push(`Producto ${productIndex + 1}: CATEGORÍA IMPUESTO "${taxCode}" no es válida. Usa: ${validTaxCodes.join(', ')}.`)
+  }
 
   return errors // Retorna todos los errores encontrados
 }

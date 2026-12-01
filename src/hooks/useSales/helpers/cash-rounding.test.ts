@@ -69,3 +69,19 @@ describe('redondeo de efectivo con consentimiento', () => {
     expect(paymentVariables({ ...marker, settlementMinor: marker.amountMinor }).paymentInput).not.toHaveProperty('cashRoundDown')
   })
 })
+
+describe('PAY-5: referencia de autorización en tarjeta/transferencia', () => {
+  const base = { reference: 'T-1', storeId: 's', actorId: 'a', sessionId: 'cs', payId: 'card', total: 11900, received: null, change: 0 }
+  it.each(['CARD', 'BANK_TRANSFER'])('%s sin referencia → error; con referencia viaja en el marcador y en la mutación', kind => {
+    expect(() => buildPaymentAttempt({ ...base, kind })).toThrow('referencia de autorización')
+    expect(() => buildPaymentAttempt({ ...base, kind, authorizationReference: '   ' })).toThrow('referencia de autorización')
+    const marker = buildPaymentAttempt({ ...base, kind, authorizationReference: ' AUT-77 ' })
+    expect(marker.authorizationReference).toBe('AUT-77')
+    expect(paymentVariables(marker).paymentInput).toMatchObject({ authorizationReference: 'AUT-77' })
+    expect(readMarker(JSON.stringify(marker), 's')).toMatchObject({ authorizationReference: 'AUT-77' })
+  })
+  it('otros medios y venta en cero no exigen referencia', () => {
+    expect(paymentVariables(buildPaymentAttempt({ ...base, kind: 'DIGITAL_WALLET' })).paymentInput).not.toHaveProperty('authorizationReference')
+    expect(() => buildPaymentAttempt({ ...base, kind: 'CARD', total: 0 })).not.toThrow()
+  })
+})

@@ -14,6 +14,7 @@ export * from './types'
 export { applySessionToFloor, derivedStatus } from './cache'
 export * from './queries'
 export { useSaveFloorLayout } from './useSaveFloorLayout'
+export * from './taxes'
 
 /**
  * Unique per call: the backend applies a retried request once (idempotency).
@@ -21,6 +22,14 @@ export { useSaveFloorLayout } from './useSaveFloorLayout'
  */
 const requestKey = (): string =>
   `tbl-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
+
+/**
+ * The caller's key when it retries the same request (a lost answer is then applied once); a new one otherwise.
+ * @param input - Action input.
+ * @param input.requestKey - Key of the caller's attempt.
+ * @returns The idempotency key to send.
+ */
+export const requestKeyFor = (input: { requestKey?: string }): string => input.requestKey ?? requestKey()
 
 /**
  * Every table with its derived status and active tab. Realtime keeps it current (see useTableActivity).
@@ -155,12 +164,13 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
 
   type Versioned = { sessionId: string; expectedVersion?: number | null }
 
-  const open = useCallback((input: { tableId: string; guests?: number | null; clientId?: string | null; note?: string | null }) =>
-    run('open', input.tableId, async () => (await openMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.openTableSession,
+  // open/addItems take the caller's requestKey so a retry after a lost answer is applied once (default: new key).
+  const open = useCallback((input: { tableId: string; guests?: number | null; clientId?: string | null; note?: string | null; requestKey?: string }) =>
+    run('open', input.tableId, async () => (await openMutation({ variables: { input: { ...input, requestKey: requestKeyFor(input) } } })).data?.openTableSession,
       { successMessage: 'Mesa abierta' }), [openMutation, run])
 
-  const addItems = useCallback((input: Versioned & { items: Array<{ pId: string; quantity: number; extras?: Array<{ exPid: string; quantity: number }>; optionals?: unknown; comment?: string | null }> }) =>
-    run('addItems', input.sessionId, async () => (await addMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.addTableSessionItems,
+  const addItems = useCallback((input: Versioned & { items: Array<{ pId: string; quantity: number; extras?: Array<{ exPid: string; quantity: number }>; optionals?: unknown; comment?: string | null }>; requestKey?: string }) =>
+    run('addItems', input.sessionId, async () => (await addMutation({ variables: { input: { ...input, requestKey: requestKeyFor(input) } } })).data?.addTableSessionItems,
       { sessionId: input.sessionId, successMessage: 'Pedido agregado' }), [addMutation, run])
 
   const voidItem = useCallback((input: Versioned & { itemId: string; reason: string }) =>

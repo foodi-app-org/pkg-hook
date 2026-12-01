@@ -11,6 +11,7 @@ import { useTagsProducts } from '../useProductsFood/usetagsProducts'
 import { useSetImageProducts } from '../useSetImageProducts'
 import { useStore } from '../useStore'
 import { useRegisterTagToProduct } from '../useTagProducts'
+import { buildProductTaxInput } from '../useTaxes/helpers'
 
 // import { getCatProductsWithProduct } from './helpers/manageCacheDataCatProduct'
 import { useEditImageProduct } from './helpers/useEditImageProduct'
@@ -575,7 +576,10 @@ export const useCreateProduct = ({
 
         // Enviar el código de barras solo si el usuario lo ingresó; si va vacío
         // el backend genera un EAN-13 válido automáticamente.
-        ...(ProBarCode ? { ProBarCode: `${ProBarCode}` } : {})
+        ...(ProBarCode ? { ProBarCode: `${ProBarCode}` } : {}),
+
+        // Impuesto: null = hereda la categoría / "precio incluye" de la tienda.
+        ...buildProductTaxInput(values)
       }
 
       const response = await updateProductFoods({

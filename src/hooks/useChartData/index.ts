@@ -2,8 +2,8 @@ import { useQuery } from '@apollo/client'
 import { useState } from 'react'
 
 import { SPANISH_MONTHS } from '../../utils/index'
-import { GET_ALL_SALES } from '../useReport/queries'
-export * from './useChartDataAllOrders'
+
+import { GET_ALL_SALES } from './queries'
 
 type Sale = {
   pDatCre: string | Date

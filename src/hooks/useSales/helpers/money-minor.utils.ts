@@ -75,3 +75,47 @@ export const settledMoneyCents = (value: unknown): number | null => {
   const divisor = TEN ** BigInt(shift)
   return d.coefficient % divisor === BigInt(0) ? safeUnits(d.coefficient / divisor) : null
 }
+
+/**
+ * R9.09 (MON-3): extras ya liquidados en centavos exactos; los no numéricos se ignoran como antes.
+ * @param values importes `newExtraPrice` de los extras.
+ * @returns total de extras.
+ */
+export const settledExtrasTotal = (values: readonly unknown[]): number =>
+  (sumMoneyCents(values.filter(value => settledMoneyCents(value) !== null)) ?? 0) / 100
+
+/**
+ * R9.09 (MON-3): Σ(ProPrice + totalExtra) del carrito sin checkout automático, en centavos exactos
+ * (HALF_UP por importe, sin acumular float). Vacío/null cuenta 0. Un importe no monetario, negativo
+ * o no finito (también en un extra de `dataExtra`) no da NaN: deja total 0 y un `issue` con el producto
+ * o el extra, que bloquea el cobro.
+ * @param lines líneas con `pId`, `ProPrice`, `totalExtra` y `dataExtra`.
+ * @param names nombre visible por pId (el payload no lleva pName).
+ * @returns total del carrito y motivo de bloqueo ('' si es válido).
+ */
+export const cartLinesTotal = (
+  lines: readonly { pId?: unknown; pName?: unknown; ProPrice?: unknown; totalExtra?: unknown; dataExtra?: unknown }[],
+  names?: ReadonlyMap<string, string>
+): { total: number; issue: string } => {
+  let sum = 0
+  for (const line of lines) {
+    // H11: un extra que `settledExtrasTotal` descartaría (negativo, >2 decimales, no numérico) sigue en el
+    // payload; no se omite en silencio del total mostrado: bloquea con el nombre del extra.
+    for (const extra of Array.isArray(line.dataExtra) ? line.dataExtra as { extraName?: unknown; newExtraPrice?: unknown }[] : []) {
+      const value = extra?.newExtraPrice
+      if (value !== null && value !== undefined && value !== '' && settledMoneyCents(value) === null) {
+        return { total: 0, issue: `El precio del adicional "${String(extra.extraName ?? 'sin nombre')}" no es válido. Corrígelo o quítalo antes de cobrar.` }
+      }
+    }
+    for (const value of [line.ProPrice, line.totalExtra]) {
+      const cents = value === null || value === undefined || value === '' ? 0 : moneyCents(value)
+      const next = cents === null ? null : addCents(sum, cents)
+      if (next === null) {
+        const name = names?.get(String(line.pId)) ?? String(line.pName ?? line.pId ?? 'un producto')
+        return { total: 0, issue: `El precio de "${name}" no es válido. Corrígelo o quítalo antes de cobrar.` }
+      }
+      sum = next
+    }
+  }
+  return { total: sum / 100, issue: '' }
+}

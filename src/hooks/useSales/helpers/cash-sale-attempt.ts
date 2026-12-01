@@ -5,7 +5,11 @@ export type PaymentAttempt = {
   kind: string; amountMinor: string; tenderedMinor: string | null; changeMinor: string | null; pendingOrderId?: string | null
   /** Efectivo físico cobrado si el cajero aceptó redondear (≤ amountMinor). Ausente = sin redondeo. */
   settlementMinor?: string | null
+  /** PAY-5: referencia de autorización del datáfono o de la transferencia (CARD/BANK_TRANSFER). */
+  authorizationReference?: string | null
 }
+/** PAY-5: medios que el back solo confirma con referencia de autorización. */
+export const REFERENCE_REQUIRED_KINDS = ['CARD', 'BANK_TRANSFER']
 export type PendingMarker = PaymentAttempt | { reference: string; legacy: true }
 const ZERO = BigInt(0)
 const present = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined
@@ -14,6 +18,8 @@ export function buildPaymentAttempt(input: {
   total: unknown; received: unknown; change: unknown; pendingOrderId?: string | null
   /** Efectivo a cobrar tras un redondeo aceptado; omitir si no hay redondeo. */
   payable?: unknown
+  /** Referencia de autorización (obligatoria en CARD/BANK_TRANSFER con importe). */
+  authorizationReference?: string | null
 }): PaymentAttempt {
   const { reference, storeId, actorId, sessionId, payId, kind } = input
   if (![reference, storeId, actorId, sessionId, payId].every(x => typeof x === 'string' && x.trim())) throw new Error('Contexto de pago incompleto')
@@ -29,7 +35,10 @@ export function buildPaymentAttempt(input: {
   if (cash) { moneyNumber(received!); moneyNumber(change!) }
   if (cash && (received! - change! !== payable || (total === ZERO && received !== ZERO))) throw new Error('Efectivo y vuelto no coinciden')
   if (!cash && minor(input.change ?? 0) !== ZERO) throw new Error('El pago no efectivo no admite vuelto')
-  return { reference, storeId, actorId, sessionId, payId, kind, amountMinor: total.toString(), tenderedMinor: received?.toString() ?? null, changeMinor: change?.toString() ?? null, pendingOrderId: input.pendingOrderId ?? null, ...(payable !== total ? { settlementMinor: payable.toString() } : {}) }
+  const authorization = typeof input.authorizationReference === 'string' ? input.authorizationReference.trim() : ''
+  if (authorization.length > 100) throw new Error('La referencia de autorización es demasiado larga')
+  if (!authorization && REFERENCE_REQUIRED_KINDS.includes(kind) && total > ZERO) throw new Error('Ingresa la referencia de autorización del datáfono o de la transferencia')
+  return { reference, storeId, actorId, sessionId, payId, kind, amountMinor: total.toString(), tenderedMinor: received?.toString() ?? null, changeMinor: change?.toString() ?? null, pendingOrderId: input.pendingOrderId ?? null, ...(payable !== total ? { settlementMinor: payable.toString() } : {}), ...(authorization ? { authorizationReference: authorization } : {}) }
 }
 export function paymentVariables(attempt: PaymentAttempt) {
   return { cashSessionId: attempt.sessionId, paymentInput: {
@@ -38,7 +47,8 @@ export function paymentVariables(attempt: PaymentAttempt) {
     expectedChange: attempt.changeMinor === null ? null : formatMinor(BigInt(attempt.changeMinor)),
     idempotencyKey: `payment:${attempt.reference}`, confirmed: true,
     // Consentimiento del cajero: el backend aplica la regla DOWN solo a este pago.
-    ...(present(attempt.settlementMinor) && attempt.settlementMinor !== attempt.amountMinor ? { cashRoundDown: true } : {})
+    ...(present(attempt.settlementMinor) && attempt.settlementMinor !== attempt.amountMinor ? { cashRoundDown: true } : {}),
+    ...(present(attempt.authorizationReference) ? { authorizationReference: attempt.authorizationReference } : {})
   }}
 }
 export function readMarker(raw: string | null, storeId: string): PendingMarker | null {
@@ -53,6 +63,7 @@ export function readMarker(raw: string | null, storeId: string): PendingMarker |
   if (present(m.settlementMinor) && (m.kind !== 'CASH' || !validMinor(m.settlementMinor) || BigInt(m.settlementMinor) > BigInt(m.amountMinor))) throw new Error('Importes pendientes no verificables')
   const physical = present(m.settlementMinor) ? m.settlementMinor : m.amountMinor
   if(!validMinor(m.amountMinor) || (m.kind==='CASH' ? !validMinor(m.tenderedMinor)||!validMinor(m.changeMinor)||BigInt(m.tenderedMinor!)-BigInt(m.changeMinor!)!==BigInt(physical) : m.tenderedMinor!==null||m.changeMinor!==null)) throw new Error('Importes pendientes no verificables')
+  if (m.authorizationReference != null && (typeof m.authorizationReference !== 'string' || m.authorizationReference.length > 100)) throw new Error('Referencia de autorización no verificable')
   if (m.pendingOrderId != null && (typeof m.pendingOrderId !== 'string' || m.pendingOrderId.length>200)) throw new Error('Orden pendiente no verificable')
   for (const v of [m.amountMinor,m.tenderedMinor,m.changeMinor,m.settlementMinor ?? null]) if (v!==null) moneyNumber(BigInt(v))
   return m

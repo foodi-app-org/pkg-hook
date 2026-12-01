@@ -1,3 +1,6 @@
+import { minor, moneyNumber, productMinor } from 'exact-cart-totals'
+
+import { effectiveTaxFields } from './line-tax.utils'
 import { filterSelectedOptionals } from './selected-optionals.utils'
 
 /**
@@ -19,6 +22,8 @@ export interface TableSessionCartItem {
   orderNumber?: number
   extras?: Array<{ exPid: string; name: string; unitPrice: string; quantity: number }> | null
   optionals?: unknown
+  /** Producto del catálogo: solo se usan sus campos fiscales (TAX-3). */
+  product?: { taxCode?: string | null; priceIncludesTax?: boolean | null; taxPreview?: { code?: string | null; included?: boolean | null } | null } | null
 }
 
 export interface TableSessionCartProduct {
@@ -37,6 +42,12 @@ export interface TableSessionCartProduct {
   dataOptional: unknown[]
   /** Marks the line as coming from a table tab (the UI can lock edits). */
   fromTableSession: true
+  /** TAX-3: null = hereda de la tienda (se resuelve en useSales con withCartTaxes). */
+  taxCode: string | null
+  priceIncludesTax: boolean | null
+  /** H1: impuesto efectivo del back (`taxPreview`); null = sin vista previa. */
+  effectiveTaxCode: string | null
+  effectiveTaxIncluded: boolean | null
 }
 
 /**
@@ -45,11 +56,17 @@ export interface TableSessionCartProduct {
  * @returns Cart products, one per product.
  */
 const toAmount = (value: string): number => {
-  const amount = Number(value)
-  if (!Number.isFinite(amount)) throw new Error(`Importe inválido en la cuenta: ${value}`)
-
-  return Math.round(amount * 100) / 100
+  // MON-3: decimal exacto del motor (rechaza fracciones de centavo), nunca float × 100.
+  try { return moneyNumber(minor(value, 'tableSession.unitPrice')) } catch { throw new Error(`Importe inválido en la cuenta: ${value}`) }
 }
+/**
+ * Precio × cantidad exacto en minor (sin error binario).
+ * @param unitPrice precio unitario con máximo 2 decimales.
+ * @param quantity cantidad entera.
+ * @returns importe de la línea.
+ */
+const lineAmount = (unitPrice: number, quantity: number): number =>
+  moneyNumber(productMinor(unitPrice, quantity, 'reject', 'tableSession.line'))
 
 export const tableSessionToCart = (items: readonly TableSessionCartItem[]): TableSessionCartProduct[] => {
   const byProduct = new Map<string, TableSessionCartProduct>()
@@ -70,23 +87,26 @@ export const tableSessionToCart = (items: readonly TableSessionCartItem[]): Tabl
       comment: '',
       dataExtra: [],
       dataOptional: [],
-      fromTableSession: true
+      fromTableSession: true,
+      taxCode: item.product?.taxCode ?? null,
+      priceIncludesTax: item.product?.priceIncludesTax ?? null,
+      ...effectiveTaxFields(item.product)
     } as TableSessionCartProduct
     current.ProQuantity += item.quantity
     current.oldQuantity = current.ProQuantity
-    current.ProPrice = Math.round(unitPrice * current.ProQuantity * 100) / 100
+    current.ProPrice = lineAmount(unitPrice, current.ProQuantity)
     if (item.comment) current.comment = current.comment ? `${current.comment} · ${item.comment}` : item.comment
     for (const extra of item.extras ?? []) {
       const extraPrice = toAmount(extra.unitPrice)
       const existing = current.dataExtra.find(candidate => candidate.exPid === extra.exPid)
       if (existing) {
         existing.quantity += extra.quantity
-        existing.newExtraPrice = Math.round(existing.extraPrice * existing.quantity * 100) / 100
+        existing.newExtraPrice = lineAmount(existing.extraPrice, existing.quantity)
       } else {
         current.dataExtra.push({
           // The extra belongs to this product and is active (it was validated against the catalog when ordered).
           pId: item.pId, exPid: extra.exPid, exState: 1, extraName: extra.name, extraPrice, quantity: extra.quantity,
-          newExtraPrice: Math.round(extraPrice * extra.quantity * 100) / 100
+          newExtraPrice: lineAmount(extraPrice, extra.quantity)
         })
       }
     }

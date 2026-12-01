@@ -39,9 +39,10 @@ export function useDeliveryQuote(input: DeliveryInput|null, key: string) {
  * @param root0.storeId
  * @param root0.enabled
  * @param root0.net
+ * @param root0.tip propina voluntaria (fuera de la base)
  * @param root0.hasItems
  */
-export function useDeliveryCheckout({storeId,enabled=true,net,hasItems}:{storeId:string;enabled?:boolean;net:number;hasItems:boolean}) {
+export function useDeliveryCheckout({storeId,enabled=true,net,hasItems,tip=0}:{storeId:string;enabled?:boolean;net:number;hasItems:boolean;tip?:number}) {
   const catalog=useDeliveryMethods(storeId,enabled)
   const [selection,setSelection]=useState<{storeId:string;draft:DeliveryDraft;explicit:boolean}>({storeId:'',draft:blankDraft(),explicit:true})
   const scoped=selection.storeId===storeId?selection:{storeId,draft:blankDraft(),explicit:true}
@@ -54,7 +55,7 @@ export function useDeliveryCheckout({storeId,enabled=true,net,hasItems}:{storeId
   const quote=quoted.quote
   const invalidate=quoted.invalidate
   let totals: DeliveryTotals|null=null, posCharge=0, amountsError=''
-  if(quote){try{totals=checkoutTotals(String(net),quote);posCharge=numberMoney(totals.posCharge);numberMoney(totals.checkoutTotal)}catch(e){amountsError=errorText(e);totals=null}}
+  if(quote){try{totals=checkoutTotals(String(net),quote,String(tip));posCharge=numberMoney(totals.posCharge);numberMoney(totals.checkoutTotal)}catch(e){amountsError=errorText(e);totals=null}}
   const pending=quoted.pending
   const error=catalog.error||prepared.error||quoted.error||amountsError
   const ready=Boolean(enabled&&hasItems&&quote&&totals&&!error&&!catalog.loading&&!pending)
