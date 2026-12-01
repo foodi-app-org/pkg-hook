@@ -26,7 +26,27 @@ const MAX_PROCESSED_EVENTS = 500
 /** Recent orders survive reloads per store and browser (convenience; the server stays the source). */
 const PERSISTED_ORDERS = 30
 const PERSISTED_MAX_AGE_MS = 24 * 60 * 60 * 1000
-const storageKey = (idStore: string): string => `venty.recentOrders.v1:${idStore}`
+const RECENT_ORDERS_STORAGE_PREFIX = 'venty.recentOrders.v1:'
+const storageKey = (idStore: string): string => `${RECENT_ORDERS_STORAGE_PREFIX}${idStore}`
+
+/**
+ * Drops every store's persisted recent orders from this browser (logout: the next user must not inherit them).
+ * @returns true when storage was reachable and cleared.
+ */
+export const clearRecentOrdersStorage = (): boolean => {
+  if (typeof window === 'undefined') return false
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i)
+      if (key?.startsWith(RECENT_ORDERS_STORAGE_PREFIX)) keys.push(key)
+    }
+    keys.forEach(key => window.localStorage.removeItem(key))
+    return true
+  } catch {
+    return false
+  }
+}
 
 /**
  * Last orders seen in this browser for a store, newer than 24 h.

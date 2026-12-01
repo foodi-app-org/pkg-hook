@@ -1,5 +1,8 @@
 export type TableOperationalStatus = 'AVAILABLE' | 'OCCUPIED' | 'PAYMENT_PENDING' | 'INACTIVE'
-export type TableSessionStatus = 'OPEN' | 'PAYMENT_PENDING' | 'CLOSED' | 'CANCELLED'
+export type TableSessionStatus = 'OPEN' | 'PAYMENT_PENDING' | 'CLOSED' | 'CANCELLED' | 'MERGED'
+
+/** A table served by a tab (unificar mesas): its own table first, then the joined ones. */
+export interface GroupTable { tableId: string; tableName: string }
 
 export interface TableSessionItem {
   itemId: string
@@ -23,6 +26,10 @@ export interface TableSessionItem {
 export interface TableSession {
   __typename?: 'TableSession'
   sessionId: string
+  /** Tables of the tab's group, own table first (only in the floor query). */
+  tables?: GroupTable[] | null
+  /** Tab this one was merged into (status MERGED). */
+  mergedIntoSessionId?: string | null
   tableId: string
   status: TableSessionStatus
   guests?: number | null
@@ -30,6 +37,8 @@ export interface TableSession {
   note?: string | null
   version: number
   openedBy: string
+  /** Operational handler (null on legacy rows: openedBy). */
+  assignedTo?: string | null
   openedAt: string
   updatedAt: string
   closedBy?: string | null
@@ -57,6 +66,10 @@ export interface FloorTable {
   session: TableSession | null
   /** Saved floor-plan arrangement (meters/radians); null = automatic layout. */
   layout?: FloorLayout | null
+  /** Occupied by a tab another employee handles (no detail without tables.read_all). */
+  restricted?: boolean
+  /** Joined to another table's tab ('Unida a Mesa X'); its status and session are that tab's. */
+  linkedTo?: GroupTable | null
 }
 
 export interface TableSessionResult {

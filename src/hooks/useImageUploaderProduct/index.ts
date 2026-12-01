@@ -57,6 +57,7 @@ export interface UseImageUploaderResult {
   preview: string | null
   formattedList: string
   rotation: number
+  flip: { horizontal: boolean; vertical: boolean }
   zoom: number
   validTypes: string[]
   handleClose: () => void
@@ -65,6 +66,7 @@ export interface UseImageUploaderResult {
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => Promise<void>
   setCrop: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>
   setRotation: React.Dispatch<React.SetStateAction<number>>
+  setFlip: React.Dispatch<React.SetStateAction<{ horizontal: boolean; vertical: boolean }>>
   setZoom: React.Dispatch<React.SetStateAction<number>>
   handleDrop: (event: React.DragEvent<HTMLDivElement>) => Promise<void>
   showCroppedImage: () => Promise<void>
@@ -126,6 +128,7 @@ export const useImageUploaderProduct = (
   const [crop, setCrop] = useState({ x: 0, y: 0 })
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState(0)
+  const [flip, setFlip] = useState({ horizontal: false, vertical: false })
 
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<unknown | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -143,6 +146,7 @@ export const useImageUploaderProduct = (
     setZoom(1)
     setCrop({ x: 0, y: 0 })
     setRotation(0)
+    setFlip({ horizontal: false, vertical: false })
 
     setCroppedAreaPixels(null)
     setError(null)
@@ -359,7 +363,8 @@ export const useImageUploaderProduct = (
       const base64Image = await getCroppedImg(
         imageSrc,
         croppedAreaPixels,
-        rotation
+        rotation,
+        flip
       ) as string
 
       setCroppedImage(base64Image)
@@ -443,6 +448,7 @@ export const useImageUploaderProduct = (
     zoom,
     image,
     rotation,
+    flip,
     error,
     formattedList,
     loading,
@@ -455,6 +461,7 @@ export const useImageUploaderProduct = (
     handleClose,
     setCrop,
     setZoom,
-    setRotation
+    setRotation,
+    setFlip
   }
 }

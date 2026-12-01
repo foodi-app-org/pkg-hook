@@ -218,16 +218,19 @@ export const useDessert = ({
             }
           }).then((response: any) => {
             const { DeleteExtFoodSubsOptional: result } = response?.data || {}
-            const { success, message } = result || { success: false }
-            if (success) {
-              sendNotification({
-                description: message,
-                title: message,
-                backgroundColor: 'success'
-              })
-            }
+            const { success, message } = result || { success: false, message: '' }
+            sendNotification({
+              title: success ? 'Opción eliminada' : 'No se pudo eliminar',
+              description: message || (success ? 'La opción se eliminó.' : 'Intenta de nuevo.'),
+              backgroundColor: success ? 'success' : 'error'
+            })
           }).catch((error: any) => {
             console.error(error)
+            sendNotification({
+              title: 'No se pudo eliminar',
+              description: error?.message || 'Error de conexión. Intenta de nuevo.',
+              backgroundColor: 'error'
+            })
           })
         }
       }
@@ -303,13 +306,13 @@ export const useDessert = ({
             }
           }).then((response: any) => {
             const { editExtFoodSubsOptional } = response?.data || {}
-            const { success, message } = editExtFoodSubsOptional || { success: false }
+            const { success, message } = editExtFoodSubsOptional || { success: false, message: '' }
+            sendNotification({
+              title: success ? 'Opción actualizada' : 'No se pudo actualizar',
+              description: message || (success ? 'La opción se actualizó.' : 'Intenta de nuevo.'),
+              backgroundColor: success ? 'success' : 'error'
+            })
             if (success) {
-              sendNotification({
-                description: message,
-                title: message,
-                backgroundColor: success ? 'success' : 'error'
-              })
               const currentList = data.lists[listID]
               const updatedCards = currentList?.cards?.map((card) => {
                 if (card.id === id) {
@@ -331,6 +334,13 @@ export const useDessert = ({
                 }
               })
             }
+          }).catch((error: any) => {
+            console.error(error)
+            sendNotification({
+              title: 'No se pudo actualizar',
+              description: error?.message || 'Error de conexión. Intenta de nuevo.',
+              backgroundColor: 'error'
+            })
           })
         }
       }
@@ -391,13 +401,8 @@ export const useDessert = ({
           numbersOptionalOnly: rule.max,
           numbersOptionalMin: rule.min
         })
-        if (!response?.updateExtProductOptional.success) {
-          return sendNotification({
-            description: 'Ocurrió un error, intenta de nuevo',
-            title: 'Error',
-            backgroundColor: 'warning'
-          })
-        }
+        // El hook ya notificó el error con el mensaje del servidor.
+        if (!response?.updateExtProductOptional?.success) return
         const { success } = response?.updateExtProductOptional || {}
         if (success) {
           setSelectedExtra({})
@@ -559,18 +564,34 @@ export const useDessert = ({
 
     // Update the external product with the information of the new list
     if (pId === null) return
-    handleUpdateExtProduct({
-      opExPid: newListId,
-      pId,
-      code: newListId,
-      OptionalProName: title,
-      required,
-      numbersOptionalOnly: rule.max,
-      numbersOptionalMin: rule.min
-    })
-
-    // Clear the title field after adding the list
+    // Se limpia de inmediato (respuesta optimista); si falla se restaura para reintentar.
     setTitle('')
+    let saved = false
+    try {
+      const result = await handleUpdateExtProduct({
+        opExPid: newListId,
+        pId,
+        code: newListId,
+        OptionalProName: title,
+        required,
+        numbersOptionalOnly: rule.max,
+        numbersOptionalMin: rule.min
+      })
+      saved = Boolean(result?.updateExtProductOptional?.success)
+    } catch {
+      // El hook ya notificó el error.
+    }
+    if (saved) return
+
+    // El backend no la guardó: se quita la lista optimista para no dejar una tarjeta huérfana.
+    setData(prevData => {
+      const { [newListId]: _removed, ...lists } = prevData.lists
+      return {
+        listIds: prevData.listIds.filter(id => id !== newListId),
+        lists
+      }
+    })
+    setTitle(title)
   }
 
   /**

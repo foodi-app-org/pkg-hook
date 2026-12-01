@@ -1,7 +1,8 @@
 import { gql, useQuery, useSubscription } from '@apollo/client'
 import { useCallback, useMemo } from 'react'
 
-export type PermissionAction = 'read' | 'create' | 'update' | 'delete' | 'approve' | 'cancel' | 'export'
+/** Mirrors the backend catalog; `read_all` = visibility scope over other employees' tabs/orders. */
+export type PermissionAction = 'read' | 'create' | 'update' | 'delete' | 'approve' | 'cancel' | 'export' | 'read_all'
 
 export type PermissionMap = Record<string, PermissionAction[]>
 

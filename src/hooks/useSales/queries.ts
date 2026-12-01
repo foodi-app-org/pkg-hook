@@ -254,6 +254,7 @@ export const GET_ONE_SALE = gql`
         pSState
         channel
         change
+        cashRounding { applied saleTotalMinor collectedMinor roundingMinor message }
 
         shoppingCartRefCode
         locationUser
@@ -689,6 +690,11 @@ mutation registerSalesStore(
         value
         label
         key
+        pId
+        reserved
+        onHand
+        unitType
+        name
         __typename
       }
     }

@@ -4,7 +4,7 @@ export const QUOTE_SALE_DELIVERY = gql`query QuotePOSDelivery($input: QuoteSaleD
 export const REGISTER_SALE_WITH_DELIVERY = gql`
 mutation registerSalesStore($input:[IShoppingCart],$id:ID,$tableId:ID, $tableSessionId: ID, $expectedTableSessionVersion: Int,$pendingSaleId:ID,$discount:DiscountInput,$idStore:ID,$pCodeRef:String,$change:Float,$shoppingCartRefCode:String,$payId:ID,$pickUp:Int,$totalProductsPrice:Float,$valueDelivery:Float,$idSubArray:IID_SUB_ITEMS,$delivery:QuoteSaleDeliveryInput!,$expectedCheckoutTotal:String!) {
  registerSalesStore(input:$input,id:$id,tableId:$tableId, tableSessionId: $tableSessionId, expectedTableSessionVersion: $expectedTableSessionVersion,pendingSaleId:$pendingSaleId,discount:$discount,shoppingCartRefCode:$shoppingCartRefCode,idStore:$idStore,pCodeRef:$pCodeRef,change:$change,payId:$payId,pickUp:$pickUp,totalProductsPrice:$totalProductsPrice,valueDelivery:$valueDelivery,idSubArray:$idSubArray,delivery:$delivery,expectedCheckoutTotal:$expectedCheckoutTotal) {
- success message errors { path message type context {limit value label key __typename} }
+ success message errors { path message type context {limit value label key pId reserved onHand unitType name __typename} }
  data { pCodeRef idStore id channel payId pSState createdAt updatedAt unidProducts totalProductsPrice getOneStore { idStore cId dId catStore scheduleOpenAll dailyGoal deliveryTimeMinutes } getUser { id name email createdAt updatedAt __typename } }
  }
 }`

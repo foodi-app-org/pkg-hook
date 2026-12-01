@@ -7,12 +7,13 @@ import type { FloorTable, TableSession } from './types'
 
 const session = (overrides: Partial<TableSession> = {}): TableSession => ({
   __typename: 'TableSession', sessionId: 's1', tableId: 't1', status: 'OPEN', guests: 2, clientId: null, note: null, version: 2,
-  openedBy: 'w1', openedAt: '2026-11-30T10:00:00.000Z', updatedAt: '2026-11-30T10:05:00.000Z', closedBy: null, closedAt: null,
+  openedBy: 'w1', assignedTo: 'w1', openedAt: '2026-11-30T10:00:00.000Z', updatedAt: '2026-11-30T10:05:00.000Z', closedBy: null, closedAt: null,
   cancelReason: null, saleId: null, saleReference: null, settledTotal: null, orderCount: 1, itemCount: 1,
-  consumedTotal: '7000.00', paidTotal: '0.00', pendingTotal: '7000.00', items: [], ...overrides
+  consumedTotal: '7000.00', paidTotal: '0.00', pendingTotal: '7000.00', items: [], tables: null, ...overrides
 })
 const table = (tableId: string, overrides: Partial<FloorTable> = {}): FloorTable => ({
-  __typename: 'FloorTable', tableId, tableName: tableId, seats: 4, section: 'Salón', tableState: 1, status: 'AVAILABLE', layout: null, session: null, ...overrides
+  __typename: 'FloorTable', tableId, tableName: tableId, seats: 4, section: 'Salón', tableState: 1, status: 'AVAILABLE', layout: null, session: null,
+  restricted: false, linkedTo: null, ...overrides
 })
 
 const setup = () => {

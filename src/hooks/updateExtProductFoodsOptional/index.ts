@@ -72,19 +72,17 @@ export const useUpdateExtProductFoodsOptional = ({
 
       const response = data?.updateExtProductOptional
 
-      if (response?.success) {
-        sendNotification?.({
-          description: response?.message,
-          title: response?.message ?? '',
-          backgroundColor: 'success'
-        })
-      }
+      sendNotification?.({
+        description: response?.message || (response?.success ? 'Lista guardada.' : 'No fue posible guardar la lista.'),
+        title: response?.success ? 'Lista guardada' : 'Error al guardar la lista',
+        backgroundColor: response?.success ? 'success' : 'error'
+      })
 
       return data
     } catch (error) {
       sendNotification?.({
-        description: 'No fue posible actualizar el sub item',
-        title: 'Error al actualizar',
+        description: error instanceof Error && error.message ? error.message : 'No fue posible guardar la lista.',
+        title: 'Error al guardar la lista',
         backgroundColor: 'error'
       })
 

@@ -114,6 +114,7 @@ export type SalesReducerAction =
     | { type: SalesActionTypes.SORT; payload: string }
     | { type: SalesActionTypes.DECREMENT }
     | { type: SalesActionTypes.PAYMENT_METHOD; payload: string }
+    | { type: SalesActionTypes.ADJUST_LINE_QUANTITY; payload: { pId: string; quantity: number } }
     | { type: SalesActionTypes.APPLY_DISCOUNT; payload: any }
 
 

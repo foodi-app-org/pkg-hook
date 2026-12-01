@@ -91,6 +91,8 @@ export interface RequestFullSaleCancellationInput {
   idempotencyKey: string
   disposition: CancellationDisposition
   lineDispositions?: SaleCancellationLineDispositionInput[] | null
+  /** Efectivo cotizado que vio el cajero (quoteSaleRefundCash). */
+  expectedCashMinor?: string | null
   cashSessionId?: string | null
 }
 export interface ConfirmExternalSaleCancellationInput {

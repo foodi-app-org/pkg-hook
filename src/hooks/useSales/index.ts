@@ -4,11 +4,12 @@ import { resolveFinancialMethod, paymentChoices, verifyCheckoutAmounts, paymentG
 import { resolveSessionPaymentMethods } from './helpers/session-payment-methods'
 import { exactMerchandise } from './helpers/exact-merchandise'
 import { useCashPOS, SALE_PAYMENT_EVIDENCE, useCashSessionPaymentPolicy } from '../useCashManagement'
-import { verifyPhysicalCheckout } from '../useCashManagement/checkout'
+import { cashRoundingOffer, verifyPhysicalCheckout } from '../useCashManagement/checkout'
 import { REGISTER_SALE_WITH_CASH } from './cash-sale.mutation'
 import { type TableSessionCartItem, tableSessionToCart } from './helpers/table-session-cart.utils'
 import { sellableStock } from './helpers/sellable-stock.utils'
 import { reservationCredit, withOwnReservation } from './helpers/own-reservation.utils'
+import { roundingApplies, roundingSignature, useCashRoundingConsent } from './helpers/useCashRoundingConsent'
 import { buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
 import {
   useApolloClient,
@@ -46,6 +47,7 @@ import {
 import { useStore } from '../useStore'
 import { useGetAllPaymentMethods } from '../usePaymentMethod/useGetAllPaymentMethods'
 import { useDeliveryCheckout, REGISTER_SALE_WITH_DELIVERY, type DeliveryDraft } from '../useDeliveryCheckout'
+import { adjustLineQuantity, planStockShortfallAdjust, type SaleErrorLike, type StockShortfall, stockShortfallOf } from './helpers/stock-shortfall.utils'
 import { calculateCashCheckout, type CashReceivedMode } from './helpers/cash-checkout.utils'
 import { auditCart, auditPayloadSubtotal, repriceCartAfterMutation, validateDiscountPayload } from './helpers/cart-integrity.utils'
 import { multiplyMoneyCents, sumMoneyCents } from './helpers/money-minor.utils'
@@ -201,6 +203,8 @@ export const useSales = ({
   const [dataOptional, setDataOptional] = useState<ExtProductFoodOptional[]>([])
   const productOptionsRequestRef = useRef(0)
   const [dataExtra, setDataExtra] = useState<ExtProductFoodsAll[]>([])
+  /** Last sale rejected by stock: shown until the user adjusts the line or dismisses it. */
+  const [stockShortfall, setStockShortfall] = useState<StockShortfall | null>(null)
   /**
    * Renderiza el resultado de `registerSalesStore` (éxito o error de negocio).
    *
@@ -220,9 +224,10 @@ export const useSales = ({
   const renderSaleResponse = (response: {
     success?: boolean | null
     message?: string | null
-    errors?: Array<{ message?: string; type?: string }> | null
+    errors?: Array<{ message?: string; type?: string; context?: SaleErrorLike['context'] }> | null
   } | null | undefined): boolean => {
     const isSuccess = Boolean(response?.success)
+    setStockShortfall(isSuccess ? null : stockShortfallOf(response?.errors))
     const rawMessage = `${response?.message ?? ''}`
 
     // El backend devuelve un `errors[]` estructurado (por ejemplo, cuando un
@@ -666,6 +671,8 @@ export const useSales = ({
           sendNotification
         )
       }
+      case SalesActionTypes.ADJUST_LINE_QUANTITY:
+        return adjustLineQuantity(state, action.payload.pId, action.payload.quantity)
       case SalesActionTypes.UPDATE_SUCCESS_QUANTITY_EDITING_PRODUCT: {
         return handleSuccessUpdateQuantity(state, action.payload)
       }
@@ -787,6 +794,7 @@ export const useSales = ({
       case SalesActionTypes.REMOVE_PRODUCT:
       case SalesActionTypes.REMOVE_PRODUCT_TO_CART:
       case SalesActionTypes.ON_CHANGE:
+      case SalesActionTypes.ADJUST_LINE_QUANTITY:
       case SalesActionTypes.UPDATE_SUCCESS_QUANTITY_EDITING_PRODUCT:
       case SalesActionTypes.CANCEL_UPDATE_QUANTITY_EDITING_PRODUCT:
       case SalesActionTypes.INCREMENT:
@@ -888,8 +896,13 @@ export const useSales = ({
   // PAYMENT_METHOD must clear the real checkout fields in the same event,
   // not wait until the receipt opens or the reconciliation effect runs.
   // Keep the reducer pure and pass every other action through untouched.
+  /** Cart actions are discarded while a charge is in flight or the cash storage is not ready. */
+  const isCartLocked = useCallback((): boolean =>
+    saleSubmissionLock.current || (cashManagementEnabled && (!cashStorageReady || !!cashStorageIssue || !!markerRef.current)),
+  [cashManagementEnabled, cashStorageReady, cashStorageIssue])
+
   const dispatch = useCallback((action: SalesReducerAction) => {
-    if (saleSubmissionLock.current || (cashManagementEnabled && (!cashStorageReady || !!cashStorageIssue || !!markerRef.current))) return
+    if (isCartLocked()) return
     if (action.type === SalesActionTypes.PAYMENT_METHOD &&
         sessionPaymentSelection.configured && sessionPaymentSelection.ready &&
         action.payload && !checkoutPaymentMethods.some(m => m.id === action.payload)) return
@@ -903,7 +916,7 @@ export const useSales = ({
       setErrors(previous => previous.change ? { ...previous, change: false } : previous)
     }, dispatchReducer)
   }, [salesPaymentMethods, dispatchReducer, automaticCashChange, data.payId, clearCashReceived,
-    cashManagementEnabled, cashStorageReady, cashStorageIssue,
+    isCartLocked,
     sessionPaymentSelection.configured, sessionPaymentSelection.ready, checkoutPaymentMethods])
 
   // A restored order or old session may select a method excluded by the new OPEN session.
@@ -1274,7 +1287,7 @@ export const useSales = ({
 
   // Calculate synchronously from the same current cart used by GraphQL, not
   // from the formatted UI price or the previous render's total state.
-  const baseCashCheckout = calculateCashCheckout({
+  const cashCheckoutArgs = {
     kind: paymentKind,
     subtotal: totalProductsPrice,
     delivery: checkoutDelivery,
@@ -1283,13 +1296,30 @@ export const useSales = ({
     integrityMessage: deliveryCheckoutEnabled && !deliveryCheckout.ready ? deliveryCheckout.blockingMessage : automaticCashChange && !cartIntegrity.valid ? `Los importes del carrito no coinciden. ${cartIntegrity.issues[0] ?? 'Revisa cantidades y descuentos.'}` : undefined,
     blockingMessage: checkoutBlocking,
     hasItems: Boolean(data.PRODUCT?.length)
-  })
+  }
+  const plainCashCheckout = calculateCashCheckout(cashCheckoutArgs)
+  // Redondeo de efectivo: el cajero lo acepta explícitamente en cada venta y solo
+  // hacia abajo. El consentimiento queda atado a total, caja, medio y moneda mínima:
+  // si cualquiera cambia, deja de valer y vuelve el aviso.
+  const roundingOffer = cashControl.enabled && plainCashCheckout.amountsValid && plainCashCheckout.hasItems
+    ? cashRoundingOffer(cashControl.session, configuredKind, plainCashCheckout.total) : null
+  const roundingOfferKey = roundingOffer ? JSON.stringify([roundingOffer.totalMinor.toString(), roundingOffer.unitMinor.toString(), cashControl.session?.id, data.payId]) : ''
+  // Cambiar el total, el medio o la caja anula el consentimiento: hay que aceptarlo otra vez.
+  const roundingConsent = useCashRoundingConsent(roundingOfferKey, roundingSignature({
+    total: plainCashCheckout.total, payId: data.payId, sessionId: cashControl.session?.id,
+    pendingOrderId: activePendingOrderId, tableSessionId: values?.tableSessionId, lines: data.PRODUCT ?? []
+  }))
+  // Solo efectivo real: si el medio resuelto no es efectivo, el redondeo no aplica aunque haya consentimiento.
+  const roundDownActive = roundingApplies(roundingOffer !== null, paymentKind, roundingConsent.active)
+  const baseCashCheckout = roundDownActive
+    ? calculateCashCheckout({ ...cashCheckoutArgs, payableMinor: roundingOffer.payableMinor })
+    : plainCashCheckout
   // Quote, receipt and checkout must agree in COP, not minor units.
   const quotedCheckoutIssue = baseCashCheckout.amountsValid && baseCashCheckout.hasItems
     ? verifyCheckoutAmounts(totalProductsPrice, deliveryCheckoutEnabled ? deliveryCheckout.posCharge : baseCashCheckout.delivery, baseCashCheckout, deliveryCheckoutEnabled && deliveryCheckout.ready ? deliveryCheckout.totals : null) : ''
   const physicalIssue = cashControl.enabled && baseCashCheckout.amountsValid && configuredKind
-    ? verifyPhysicalCheckout(cashControl.session, configuredKind, baseCashCheckout.total, baseCashCheckout.received) : ''
-  const paymentConfirmKey = JSON.stringify([cashStore, cashControl.access?.actorId, cashControl.session?.id, cashControl.session?.roundingUnitMinor, cashControl.session?.roundingRule, cashSessionPaymentPolicy.policy?.configured, cashSessionPaymentPolicy.policy?.methodIds, sessionPaymentIssue, configuredKind, data.payId, data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, values.cliId, values.tableId, values.tableSessionId, deliveryCheckout.input, deliveryCheckout.quote, baseCashCheckout.total, baseCashCheckout.received, baseCashCheckout.change])
+    ? verifyPhysicalCheckout(cashControl.session, configuredKind, baseCashCheckout.total, baseCashCheckout.received, roundDownActive) : ''
+  const paymentConfirmKey = JSON.stringify([cashStore, cashControl.access?.actorId, cashControl.session?.id, cashControl.session?.roundingUnitMinor, cashControl.session?.roundingRule, cashSessionPaymentPolicy.policy?.configured, cashSessionPaymentPolicy.policy?.methodIds, sessionPaymentIssue, configuredKind, data.payId, data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, values.cliId, values.tableId, values.tableSessionId, deliveryCheckout.input, deliveryCheckout.quote, baseCashCheckout.total, baseCashCheckout.payable, baseCashCheckout.received, baseCashCheckout.change])
   useEffect(() => { setConfirmedPaymentKey('') }, [paymentConfirmKey])
   const cashProblem = cashManagementEnabled ? (!cashStorageReady ? 'Comprobando cobros pendientes…' : cashStorageIssue || (pendingCashReference ? `Verifica el cobro ${pendingCashReference} antes de continuar.` : '') || cashControl.blocking || (!cashControl.known ? 'Consultando la caja…' : '') || (cashControl.enabled && !deliveryCheckoutEnabled ? 'Activa el checkout de domicilios.' : '') || (cashControl.enabled ? sessionPaymentIssue || methodResolution.issue : '') || physicalIssue) : ''
   const gate = paymentGate({enabled:cashControl.enabled,known:cashControl.known,locked:cashOperationLocked,issue:cashProblem,amountIssue:quotedCheckoutIssue,baseReady:baseCashCheckout.canSubmit,baseMessage:baseCashCheckout.message,confirmed:confirmedPaymentKey===paymentConfirmKey,zero:baseCashCheckout.total===0})
@@ -1477,11 +1507,13 @@ export const useSales = ({
         receivedMode: cashReceivedMode,
         hasItems: Boolean(data.PRODUCT?.length),
         integrityMessage: deliveryCheckoutEnabled && !deliveryCheckout.ready ? deliveryCheckout.blockingMessage : currentIntegrity.valid ? undefined : `Los importes del carrito no coinciden. ${currentIntegrity.issues[0] ?? ''}`,
-        blockingMessage: checkoutBlocking
+        blockingMessage: checkoutBlocking,
+        payableMinor: roundDownActive ? roundingOffer.payableMinor : null
       })
       if (quotedCheckoutIssue || !auditPayloadSubtotal(finalArrayProduct, currentIntegrity.net) ||
           !freshCheckout.canSubmit || freshCheckout.subtotal !== cashCheckout.subtotal ||
-          freshCheckout.total !== cashCheckout.total || freshCheckout.change !== cashCheckout.change) {
+          freshCheckout.total !== cashCheckout.total || freshCheckout.payable !== cashCheckout.payable ||
+          freshCheckout.change !== cashCheckout.change) {
         return sendNotification({ title: 'Verifica el cobro', backgroundColor: 'warning',
           description: freshCheckout.message || 'Los importes del carrito o de la venta cambiaron. Revisa antes de confirmar.' })
       }
@@ -1602,7 +1634,7 @@ export const useSales = ({
     }
     if (cashControl.enabled) {
       try {
-        const marker = buildPaymentAttempt({reference:String(code),storeId:cashStore,actorId:cashControl.access?.actorId??'',sessionId:cashControl.session?.id??'',payId:String(data.payId??''),kind:configuredKind??'',total:cashCheckout.total,received:cashCheckout.received,change:cashCheckout.change,pendingOrderId:activePendingOrderId??null})
+        const marker = buildPaymentAttempt({reference:String(code),storeId:cashStore,actorId:cashControl.access?.actorId??'',sessionId:cashControl.session?.id??'',payId:String(data.payId??''),kind:configuredKind??'',total:cashCheckout.total,received:cashCheckout.received,change:cashCheckout.change,pendingOrderId:activePendingOrderId??null,...(roundDownActive?{payable:cashCheckout.payable}:{})})
         const attempt={marker,variables:{...submittedVariables,...paymentVariables(marker)},pendingOrderId:activePendingOrderId??null}
         storeMarker(marker)
         attemptRef.current=attempt
@@ -2037,7 +2069,26 @@ export const useSales = ({
     )
   }, [data, domain])
 
+  /**
+   * "Ajustar a N": sets the rejected cart line to what can still be sold (0 removes it), from the
+   * real cart (not the catalog page). Extras, a line no longer in the cart or a locked cart (charge
+   * in flight): no-op, the alert stays.
+   */
+  const adjustStockShortfall = useCallback(() => {
+    const locked = isCartLocked()
+    const plan = planStockShortfallAdjust(data, stockShortfall, locked)
+    if (locked && stockShortfall !== null) {
+      sendNotification({ title: 'Stock insuficiente', backgroundColor: 'warning', description: 'Espera a que termine el cobro para ajustar el carrito.' })
+    }
+    if (plan.action !== null) dispatch({ type: SalesActionTypes.ADJUST_LINE_QUANTITY, payload: plan.action })
+    if (plan.close) setStockShortfall(null)
+  }, [data, dispatch, isCartLocked, sendNotification, stockShortfall])
+  const dismissStockShortfall = useCallback(() => { setStockShortfall(null) }, [])
+
   return {
+    stockShortfall,
+    adjustStockShortfall,
+    dismissStockShortfall,
     cashControl, cashSessionPaymentPolicy, sessionPaymentSelection, checkoutPaymentMethods, paymentMethodIssue: cashControl.enabled && cashControl.known ? (sessionPaymentIssue || methodResolution.issue) : '', paymentConfirmationBlocker: gate.reason, checkoutAmountIssue: quotedCheckoutIssue, checkoutDiagnostics, paymentConfirmed, paymentConfirmationReady, confirmCurrentPayment, pendingCashReference, cashStorageIssue, cashOperationLocked, recoveringCash, resolvePendingCashReference, retryPendingCashSale, discardPendingCashReference, canDiscardPendingCash: Boolean(pendingCashReference && noChargeReference===pendingCashReference), canRetryPendingCashSale: Boolean(pendingCashReference && attemptRef.current && cashControl.known && cashControl.access?.actorId===attemptRef.current.marker.actorId),
     loading: loading || loadingSale,
     loadingExtraProduct,
@@ -2062,6 +2113,19 @@ export const useSales = ({
     values: checkoutValues,
     paymentKind,
     cashCheckout: automaticCashChange ? cashCheckout : undefined,
+    // Aviso de redondeo de efectivo con consentimiento explícito del cajero.
+    cashRounding: roundingOffer
+      ? {
+          message: roundingOffer.message,
+          total: moneyNumber(roundingOffer.totalMinor),
+          payable: moneyNumber(roundingOffer.payableMinor),
+          rounding: -moneyNumber(-roundingOffer.roundingMinor),
+          unit: moneyNumber(roundingOffer.unitMinor),
+          active: roundDownActive,
+          accept: roundingConsent.accept,
+          clear: roundingConsent.clear
+        }
+      : null,
     deliveryCheckout,
     cartIntegrity: automaticCashChange ? cartIntegrity : undefined,
     handleCashReceivedChange,

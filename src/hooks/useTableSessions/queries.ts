@@ -10,6 +10,7 @@ export const TABLE_SESSION_FIELDS = gql`
     note
     version
     openedBy
+    assignedTo
     openedAt
     updatedAt
     closedBy
@@ -55,7 +56,12 @@ export const TABLE_FLOOR = gql`
       tableState
       status
       layout
-      session { ...TableSessionFields }
+      restricted
+      linkedTo { tableId tableName }
+      session {
+        ...TableSessionFields
+        tables { tableId tableName }
+      }
     }
   }
 `
@@ -80,6 +86,13 @@ export const TABLE_SESSION_HISTORY = gql`
   }
 `
 
+/** Who can take over a tab (names only; same grant as assignTableSession). */
+export const TABLE_SESSION_ASSIGNEES = gql`
+  query tableSessionAssignees {
+    tableSessionAssignees { userId name }
+  }
+`
+
 const result = (name: string, inputType: string) => gql`
   ${TABLE_SESSION_FIELDS}
   mutation ${name}($input: ${inputType}!) {
@@ -100,6 +113,10 @@ export const UPDATE_TABLE_SESSION = result('updateTableSession', 'UpdateTableSes
 export const REQUEST_TABLE_BILL = result('requestTableBill', 'TableSessionVersionInput')
 export const REOPEN_TABLE_SESSION = result('reopenTableSession', 'TableSessionVersionInput')
 export const TRANSFER_TABLE_SESSION = result('transferTableSession', 'TransferTableSessionInput')
+export const ASSIGN_TABLE_SESSION = result('assignTableSession', 'AssignTableSessionInput')
+export const JOIN_TABLES = result('joinTables', 'JoinTablesInput')
+export const UNLINK_TABLE = result('unlinkTable', 'UnlinkTableInput')
+export const MOVE_TABLE_SESSION_ITEMS = result('moveTableSessionItems', 'MoveTableSessionItemsInput')
 export const CANCEL_TABLE_SESSION = result('cancelTableSession', 'CancelTableSessionInput')
 export const REPRICE_TABLE_SESSION = result('repriceTableSession', 'TableSessionVersionInput')
 

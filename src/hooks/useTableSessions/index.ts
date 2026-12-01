@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applySessionToFloor } from './cache'
 import {
   ADD_TABLE_SESSION_ITEMS, CANCEL_TABLE_SESSION, OPEN_TABLE_SESSION, PRINT_TABLE_BILL, PRINT_TABLE_ORDER, REOPEN_TABLE_SESSION, REPRICE_TABLE_SESSION, REQUEST_TABLE_BILL, TABLE_ACTIVITY,
-  TABLE_FLOOR, TABLE_SESSION, TABLE_SESSION_HISTORY, TRANSFER_TABLE_SESSION, UPDATE_TABLE_SESSION, VOID_TABLE_SESSION_ITEM
+  ASSIGN_TABLE_SESSION, JOIN_TABLES, MOVE_TABLE_SESSION_ITEMS, TABLE_FLOOR, TABLE_SESSION, TABLE_SESSION_ASSIGNEES, TABLE_SESSION_HISTORY, TRANSFER_TABLE_SESSION, UNLINK_TABLE,
+  UPDATE_TABLE_SESSION, VOID_TABLE_SESSION_ITEM
 } from './queries'
 
 import type { FloorTable, TableActivityEvent, TableSession, TableSessionResult } from './types'
@@ -58,6 +59,18 @@ export const useTableSessionHistory = ({ tableId, limit = 20, skip = false }: { 
   return { sessions: data?.tableSessionHistory ?? [], loading, error, refetch }
 }
 
+export interface TableAssignee { userId: string; name: string | null }
+
+/** Candidates to take over a tab. Skip it when the user cannot reassign (the backend denies the query). */
+export const useTableSessionAssignees = ({ skip = false }: { skip?: boolean } = {}) => {
+  const { data, loading, error, refetch } = useQuery<{ tableSessionAssignees: TableAssignee[] }>(TABLE_SESSION_ASSIGNEES, {
+    skip,
+    fetchPolicy: 'cache-and-network'
+  })
+
+  return { assignees: data?.tableSessionAssignees ?? [], loading, error, refetch }
+}
+
 type Notify = (message: { title: string; description: string; backgroundColor: 'success' | 'error' | 'warning' }) => void
 
 /**
@@ -95,6 +108,10 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
   const [billMutation] = useMutation<{ requestTableBill: TableSessionResult }>(REQUEST_TABLE_BILL)
   const [reopenMutation] = useMutation<{ reopenTableSession: TableSessionResult }>(REOPEN_TABLE_SESSION)
   const [transferMutation] = useMutation<{ transferTableSession: TableSessionResult }>(TRANSFER_TABLE_SESSION)
+  const [assignMutation] = useMutation<{ assignTableSession: TableSessionResult }>(ASSIGN_TABLE_SESSION)
+  const [joinMutation] = useMutation<{ joinTables: TableSessionResult }>(JOIN_TABLES)
+  const [unlinkMutation] = useMutation<{ unlinkTable: TableSessionResult }>(UNLINK_TABLE)
+  const [moveItemsMutation] = useMutation<{ moveTableSessionItems: TableSessionResult }>(MOVE_TABLE_SESSION_ITEMS)
   const [cancelMutation] = useMutation<{ cancelTableSession: TableSessionResult }>(CANCEL_TABLE_SESSION)
   const [repriceMutation] = useMutation<{ repriceTableSession: TableSessionResult }>(REPRICE_TABLE_SESSION)
   const [printBillMutation] = useMutation<{ printTableBill: { success: boolean; message?: string | null } }>(PRINT_TABLE_BILL)
@@ -104,7 +121,7 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
     action: string,
     key: string,
     execute: () => Promise<TableSessionResult | undefined>,
-    options: { previousTableId?: string | null; sessionId?: string | null; successMessage?: string } = {}
+    options: { previousTableId?: string | null; sessionId?: string | null; successMessage?: string; refetchFloor?: boolean } = {}
   ): Promise<TableSessionResult> => {
     const lock = `${action}:${key}`
     if (inflight.current.has(lock)) return { success: false, message: 'La operación ya está en curso', code: 'IN_FLIGHT', session: null }
@@ -115,11 +132,13 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
       if (!result) throw new Error('Sin respuesta del servidor')
       if (result.success && result.session) {
         applySessionToFloor(client.cache, result.session, options.previousTableId)
+        // Group operations change several tables (joined, merged, freed): reload the whole floor.
+        if (options.refetchFloor) await client.refetchQueries({ include: [TABLE_FLOOR] })
         if (options.successMessage) sendNotification?.({ title: 'Mesas', description: options.successMessage, backgroundColor: 'success' })
       } else {
         sendNotification?.({ title: 'Mesas', description: result.message, backgroundColor: 'warning' })
         if (result.code === 'TABLE_SESSION_VERSION_CONFLICT' && options.sessionId) await reconcile(client, options.sessionId)
-        if (result.code === 'TABLE_ALREADY_OPEN') await client.refetchQueries({ include: [TABLE_FLOOR] })
+        if (result.code === 'TABLE_ALREADY_OPEN' || result.code === 'TABLE_LINKED') await client.refetchQueries({ include: [TABLE_FLOOR] })
       }
 
       return result
@@ -183,6 +202,29 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
       { sessionId: input.sessionId, previousTableId: fromTableId, successMessage: 'Cuenta trasladada' })
   }, [transferMutation, run])
 
+  /**
+   * Unificar mesas: joins free tables and merges the tabs of occupied ones into this tab.
+   * `expectedVersions` (sessionId → version, from the floor the user saw) rejects a tab that changed meanwhile.
+   */
+  const joinTables = useCallback((input: Versioned & { tableIds: string[]; expectedVersions?: Record<string, number> | null }) =>
+    run('join', input.sessionId, async () => (await joinMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.joinTables,
+      { sessionId: input.sessionId, successMessage: 'Mesas unificadas', refetchFloor: true }), [joinMutation, run])
+
+  /** Frees a table joined to this tab (not its own table). */
+  const unlinkTable = useCallback((input: Versioned & { tableId: string }) =>
+    run('unlink', `${input.sessionId}:${input.tableId}`, async () => (await unlinkMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.unlinkTable,
+      { sessionId: input.sessionId, successMessage: 'Mesa separada del grupo', refetchFloor: true }), [unlinkMutation, run])
+
+  /** Separar: moves lines to another table's tab (a new one if that table is free). */
+  const moveItems = useCallback((input: Versioned & { itemIds: string[]; toTableId: string }) =>
+    run('moveItems', input.sessionId, async () => (await moveItemsMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.moveTableSessionItems,
+      { sessionId: input.sessionId, successMessage: 'Productos movidos', refetchFloor: true }), [moveItemsMutation, run])
+
+  /** Hands the tab to another employee (shift change). Server checks handler/read_all and membership. */
+  const assign = useCallback((input: Versioned & { assignee: string }) =>
+    run('assign', input.sessionId, async () => (await assignMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.assignTableSession,
+      { sessionId: input.sessionId, successMessage: 'Cuenta asignada' }), [assignMutation, run])
+
   const cancel = useCallback((input: Versioned & { reason?: string | null }) =>
     run('cancel', input.sessionId, async () => (await cancelMutation({ variables: { input: { ...input, requestKey: requestKey() } } })).data?.cancelTableSession,
       { sessionId: input.sessionId, successMessage: 'Cuenta cancelada' }), [cancelMutation, run])
@@ -217,10 +259,48 @@ export const useTableSessionActions = ({ sendNotification }: { sendNotification?
   const printOrder = useCallback((sessionId: string, orderNumber: number) =>
     printDocument(`printOrder:${sessionId}:${orderNumber}`, async () => (await printOrderMutation({ variables: { sessionId, orderNumber } })).data?.printTableOrder), [printOrderMutation, printDocument])
 
-  return { open, addItems, voidItem, update, requestBill, reopen, transfer, cancel, reprice, printBill, printOrder, pending }
+  return { open, addItems, voidItem, update, requestBill, reopen, transfer, assign, joinTables, unlinkTable, moveItems, cancel, reprice, printBill, printOrder, pending }
 }
 
 const MAX_SEEN = 500
+
+const FLOOR_RELOAD_EVENTS = new Set(['TABLE_LINKED', 'TABLE_UNLINKED', 'TABLE_SESSIONS_MERGED', 'TABLE_ITEMS_MOVED'])
+
+/**
+ * Table-grouping events change several tables at once and their per-table copies share the
+ * sessionId/version of the main event: they always reload the floor (never filtered by version).
+ * @param eventType Realtime event type.
+ * @returns true when the event must reload the whole floor.
+ */
+export const floorReloadEvent = (eventType: string): boolean => FLOOR_RELOAD_EVENTS.has(eventType)
+
+/**
+ * What the floor does with a realtime event (pure: testable without React). Group events reload
+ * the floor BEFORE the per-session version filter (their per-table copies repeat the version);
+ * stale versions are skipped; moves/handler changes and events without a tab reload the floor;
+ * the rest reconcile only that tab. Records the newest version seen per tab in `versions`.
+ * @param event Realtime event (READY is handled by the caller).
+ * @param versions Last version applied per sessionId (mutated).
+ * @returns 'reload' | 'skip' | 'reconcile'.
+ */
+export const activityAction = (
+  event: Pick<TableActivityEvent, 'eventType' | 'sessionId' | 'version'>,
+  versions: Map<string, number>
+): 'reload' | 'skip' | 'reconcile' => {
+  if (floorReloadEvent(event.eventType)) return 'reload'
+  const { sessionId, version } = event
+  if (sessionId && typeof version === 'number') {
+    const known = versions.get(sessionId) ?? 0
+    if (version <= known) return 'skip'
+    versions.set(sessionId, version)
+  }
+  // A direct sale on a table (no tab) does not change the floor.
+  if (event.eventType === 'TABLE_SALE_REGISTERED' && !sessionId) return 'skip'
+  // Moves and handler changes alter what each employee may see on the floor: reload it.
+  if (event.eventType === 'TABLE_SESSION_TRANSFERRED' || event.eventType === 'TABLE_SESSION_ASSIGNED' || !sessionId) return 'reload'
+
+  return 'reconcile'
+}
 
 /**
  * Realtime table activity of the store. Mount ONCE per screen (it owns one socket subscription).
@@ -259,16 +339,10 @@ export const useTableActivity = ({ storeId, skip = false, onEvent }: { storeId?:
 
     if (event.eventType === 'READY') { reloadFloor(); return }
     onEventRef.current?.(event)
-    const { sessionId, version } = event
-    if (sessionId && typeof version === 'number') {
-      const known = versions.current.get(sessionId) ?? 0
-      if (version <= known) return
-      versions.current.set(sessionId, version)
-    }
-    // A direct sale on a table (no tab) does not change the floor.
-    if (event.eventType === 'TABLE_SALE_REGISTERED' && !sessionId) return
-    if (event.eventType === 'TABLE_SESSION_TRANSFERRED' || !sessionId) { reloadFloor(); return }
-    await reconcile(client, sessionId)
+    const action = activityAction(event, versions.current)
+    if (action === 'reload') { reloadFloor(); return }
+    if (action === 'skip' || !event.sessionId) return
+    await reconcile(client, event.sessionId)
   }, [client, reloadFloor])
 
   const [status, setStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting'>('idle')

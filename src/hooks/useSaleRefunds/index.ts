@@ -15,6 +15,8 @@ export interface RequestRefundInput {
   cashSessionId?: string | null
   reason: string
   idempotencyKey: string
+  /** Efectivo cotizado que vio el cajero (quoteCash); el servidor rechaza si cambió. */
+  expectedCashMinor?: string | null
 }
 export interface ConfirmExternalRefundInput { refundId: string; externalReference: string; externallyVerified: true; idempotencyKey: string }
 export interface CancelRefundInput { refundId: string; reason: string; idempotencyKey: string }
@@ -50,6 +52,14 @@ export const GET_REFUND_PREVIEW = gql`
       saleReference saleId paymentKind merchandiseNetMinor refundableMerchandiseMinor
       lines { shoppingCartId productName soldQuantity alreadyReservedQuantity remainingQuantity allocatedMinor }
     }
+  }
+`
+/** Efectivo exacto que entregaría la devolución (misma lógica que requestSaleRefund). */
+export interface RefundCashQuote { amountMinor: string; cashMinor: string; roundingMinor: string; representable: boolean }
+export type RefundCashQuoteInput = Pick<RequestRefundInput, 'saleReference' | 'scope' | 'defaultDisposition' | 'items'> & { cashSessionId: string }
+export const QUOTE_SALE_REFUND_CASH = gql`
+  query QuoteSaleRefundCash($input: SaleRefundCashQuoteInput!) {
+    quoteSaleRefundCash(input: $input) { amountMinor cashMinor roundingMinor representable }
   }
 `
 export const GET_SALE_REFUNDS = gql`
@@ -103,6 +113,14 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
     busy: requestState.loading || confirmState.loading || cancelState.loading,
     error: preview.error ?? history.error,
     refresh,
+    /** Cotiza sin registrar nada; siempre desde el servidor (nunca caché). */
+    quoteCash: async (input: RefundCashQuoteInput): Promise<RefundCashQuote> => {
+      const response = await client.query<{ quoteSaleRefundCash: RefundCashQuote }, { input: RefundCashQuoteInput }>({
+        query: QUOTE_SALE_REFUND_CASH, variables: { input }, fetchPolicy: 'no-cache'
+      })
+      if (!response.data?.quoteSaleRefundCash) throw new Error('No se pudo calcular el efectivo a entregar')
+      return response.data.quoteSaleRefundCash
+    },
     request: async (input: RequestRefundInput) => {
       const response = await request({ variables: { input } })
       if (!response.data?.requestSaleRefund) throw new Error('Resultado de devolución no verificable')

@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { Cookies } from '../../cookies/index'
 import { getCurrentDomain } from '../../utils'
+import { clearRecentOrdersStorage } from '../useManageNewOrder'
 import { clearPendingOrdersStorage } from '../useSales/helpers/pending-orders.storage'
 
 import { signOutAuth } from './helpers'
@@ -142,6 +143,7 @@ export const useLogout = ({
     // Las órdenes en espera (pos_pending_orders) viven en cookie y no deben
     // sobrevivir a la sesión del operador: se eliminan en cada cierre de sesión.
     clearPendingOrdersStorage()
+    clearRecentOrdersStorage()
     // Cached queries (configurations, access, orders…) belong to this user:
     // drop them in every logout path, not only the redirecting one.
     await clearApolloCache()
@@ -208,6 +210,7 @@ export const useLogout = ({
       Cookies.remove('usuario')
       Cookies.remove('session')
       clearPendingOrdersStorage()
+      clearRecentOrdersStorage()
 
       await clearApolloCache()
 
