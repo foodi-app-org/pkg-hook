@@ -1,7 +1,7 @@
 import { gql, useMutation, useQuery } from '@apollo/client'
 
 export type EmployeeStatus = 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED'
-export type InvitationChannel = 'EMAIL' | 'WHATSAPP'
+export type InvitationChannel = 'EMAIL' | 'WHATSAPP' | 'LOCAL'
 export type InvitationSender = 'USER' | 'STORE'
 
 export interface EmployeeInvitation {
@@ -29,6 +29,16 @@ export interface EmployeeMember {
   acceptedAt: string | null
   createdAt: string | null
   lastInvitation: EmployeeInvitation | null
+  /** Active retry locks (password attempts / WhatsApp recovery codes). Google is never locked. */
+  accessLocks: EmployeeAccessLock[]
+}
+
+export type EmployeeAccessLockReason = 'PASSWORD_ATTEMPTS' | 'RECOVERY_CODES'
+
+export interface EmployeeAccessLock {
+  reason: EmployeeAccessLockReason
+  /** ISO date when the person can try again. */
+  retryAt: string
 }
 
 export interface InvitationDelivery {
@@ -53,6 +63,7 @@ export const GET_EMPLOYEE_MEMBERS = gql`
         eId name email phone status isOwner isSelf acceptedAt createdAt
         role { idRole name }
         lastInvitation { ${INVITATION_FIELDS} }
+        accessLocks { reason retryAt }
       }
       pagination { totalRecords totalPages currentPage }
     }
@@ -98,6 +109,10 @@ export const SUSPEND_EMPLOYEES = gql`
 
 export const REACTIVATE_EMPLOYEES = gql`
   mutation reactivateEmployees($eIds: [ID!]!) { reactivateEmployees(eIds: $eIds) { success affectedCount } }
+`
+
+export const UNLOCK_EMPLOYEE_ACCESS = gql`
+  mutation unlockEmployeeAccess($eId: ID!) { unlockEmployeeAccess(eId: $eId) { success affectedCount } }
 `
 
 export const REMOVE_EMPLOYEES = gql`
@@ -171,6 +186,7 @@ export const useEmployeeActions = () => {
   const [suspendMutation, suspendState] = useMutation(SUSPEND_EMPLOYEES, options)
   const [reactivateMutation, reactivateState] = useMutation(REACTIVATE_EMPLOYEES, options)
   const [removeMutation, removeState] = useMutation(REMOVE_EMPLOYEES, options)
+  const [unlockMutation, unlockState] = useMutation(UNLOCK_EMPLOYEE_ACCESS, options)
 
   return {
     invite: async (input: {
@@ -200,7 +216,13 @@ export const useEmployeeActions = () => {
     suspend: async (eIds: string[]) => (await suspendMutation({ variables: { eIds } })).data.suspendEmployees,
     reactivate: async (eIds: string[]) => (await reactivateMutation({ variables: { eIds } })).data.reactivateEmployees,
     remove: async (eIds: string[]) => (await removeMutation({ variables: { eIds } })).data.removeEmployees,
-    loading: [inviteState, resendState, revokeState, roleState, suspendState, reactivateState, removeState]
+    /** Owner only: clears the employee's retry counters. */
+    unlockAccess: async (eId: string) => {
+      const { data, errors } = await unlockMutation({ variables: { eId } })
+      if (!data?.unlockEmployeeAccess) throw new Error(errors?.[0]?.message ?? 'No fue posible desbloquear el acceso.')
+      return data.unlockEmployeeAccess
+    },
+    loading: [inviteState, resendState, revokeState, roleState, suspendState, reactivateState, removeState, unlockState]
       .some(state => state.loading),
     inviting: inviteState.loading || resendState.loading
   }

@@ -4,6 +4,7 @@ import { useState } from 'react'
 
 import { Cookies } from '../../cookies/index'
 import { getCurrentDomain } from '../../utils'
+import { runtimeBackendBase } from '../../utils/posRuntime'
 import { clearRecentOrdersStorage } from '../useManageNewOrder'
 import { clearPendingOrdersStorage } from '../useSales/helpers/pending-orders.storage'
 
@@ -107,7 +108,9 @@ export const useLogout = ({
    */
   const revokeServerSession = async (): Promise<void> => {
     try {
-      const backendUrl = resolveBackendUrl(process.env.NEXT_PUBLIC_URL_BACK_SERVER)
+      // Runtime endpoint published by the desktop app (OS-assigned port) wins;
+      // on the desktop there is no build-time fallback ('' → skip the request).
+      const backendUrl = resolveBackendUrl(runtimeBackendBase(process.env.NEXT_PUBLIC_URL_BACK_SERVER))
       if (!backendUrl) { return }
       await fetch(`${backendUrl}/api/auth/logout`, {
         method: 'POST',
