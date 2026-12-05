@@ -2,8 +2,8 @@
  * RT-06 (red team, agente 06): guardas del POS que deciden el total enviado al back.
  * Oráculo: la regla de resolve-line-tax.ts del back (producto → efectivo del back → tienda → NO_GRAVADO).
  */
-import { cartLinesTotal } from './money-minor.utils'
 import { resolveCartLineTax, withCartTaxes } from './line-tax.utils'
+import { cartLinesTotal } from './money-minor.utils'
 
 const CATS = [
   { code: 'IVA_19', family: 'IVA', kind: 'PERCENT', rate: 19 },

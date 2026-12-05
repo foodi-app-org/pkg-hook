@@ -1,6 +1,7 @@
-import React from 'react'
 import { MockedProvider } from '@apollo/client/testing'
 import { renderHook, waitFor } from '@testing-library/react'
+import React from 'react'
+
 import { GET_UNCLASSIFIED_PRODUCTS, useUnclassifiedProducts } from './index'
 
 describe('useUnclassifiedProducts (R4.01)', () => {
@@ -21,7 +22,7 @@ describe('useUnclassifiedProducts (R4.01)', () => {
     }
   }
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <MockedProvider mocks={[mock]} addTypename>{children}</MockedProvider>
+    <MockedProvider mocks={[mock]} addTypename={true}>{children}</MockedProvider>
   )
 
   it('expone el conteo y el código heredado', async () => {

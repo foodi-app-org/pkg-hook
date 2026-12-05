@@ -1,13 +1,18 @@
-import type { LineTax } from 'exact-cart-totals'
 
 import { moneyCents, multiplyMoneyCents, percentMoneyCents } from './money-minor.utils'
 import { hasPricingSources, fromMoneyCents, isCourtesyProduct, resolveBaseLineTotal, resolveExtraBaseTotal, restoreProductPricing, toMoneyCents } from './pricing.utils'
+
+import type { LineTax } from 'exact-cart-totals'
 
 export enum TypeDiscount { PERCENT = 'PERCENT', AMOUNT = 'AMOUNT' }
 interface DiscountPayload { type: TypeDiscount; value: number }
 type Notify = (notification: { title: string; backgroundColor: 'success' | 'error' | 'warning' | 'info'; description: string }) => void
 
-/** Allocate integer cents, preserving the total and stable order on ties. */
+/**
+ * Allocate integer cents, preserving the total and stable order on ties.
+ * @param bases
+ * @param requested
+ */
 export function allocateCents(bases: number[], requested: number): number[] {
   const total = bases.reduce((s, n) => s + n, 0)
   if (!total || requested <= 0) return bases.map(() => 0)
@@ -63,6 +68,9 @@ export const getDiscountableSubtotal = (state: { PRODUCT?: unknown } | null | un
 /** Preserve the existing global-discount scope: courtesy parents are excluded;
  * their selected extras are charged at full price, NOT gifted or discounted.
  * For paid parents, keep the original base-first, then extras allocation rule.
+ * @param state
+ * @param payload
+ * @param sendNotification
  * @param lineTaxes impuesto por línea (DSC-3).
  */
 export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNotification?: Notify, lineTaxes?: CartLineTaxes) => {
@@ -133,6 +141,8 @@ export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNo
 }
 
 /** Repairs old cart / pending-order data only for courtesy lines when no discount is active. * @param lineTaxes impuesto por línea (DSC-3).
+ * @param state
+ * @param lineTaxes
  */
 export const reapplyActiveDiscount = (state: any, lineTaxes?: CartLineTaxes): any => {
   if (!hasPricingSources(state?.PRODUCT)) return state
@@ -152,6 +162,7 @@ export const reapplyActiveDiscount = (state: any, lineTaxes?: CartLineTaxes): an
 /** Clear stale discount metadata when the last eligible line disappears.
  * Do not clear a valid 100% discount: its pre-discount base is still positive.
  * All other cart changes retain their existing pricing behavior.
+ * @param state
  * @param lineTaxes impuesto por línea (DSC-3).
  */
 export const reconcileUnavailableDiscount = <T extends { PRODUCT?: unknown; discountPercent?: number; discountAmount?: number }>(state: T, lineTaxes?: CartLineTaxes): T => {

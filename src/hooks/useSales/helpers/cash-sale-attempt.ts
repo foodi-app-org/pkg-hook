@@ -30,7 +30,7 @@ export function buildPaymentAttempt(input: {
   const payable = cash && present(input.payable) ? minor(input.payable) : total
   if (payable > total || payable < ZERO) throw new Error('El redondeo de efectivo solo puede ser hacia abajo')
   if (!cash && present(input.payable) && minor(input.payable) !== total) throw new Error('Solo el efectivo admite redondeo')
-  const received = cash ? minor(total === ZERO && input.received == null ? 0 : input.received) : null
+  const received = cash ? minor(total === ZERO && (input.received === null || input.received === undefined) ? 0 : input.received) : null
   const change = cash ? minor(input.change) : null
   if (cash) { moneyNumber(received!); moneyNumber(change!) }
   if (cash && (received! - change! !== payable || (total === ZERO && received !== ZERO))) throw new Error('Efectivo y vuelto no coinciden')
@@ -51,7 +51,7 @@ export function paymentVariables(attempt: PaymentAttempt) {
   }}
 }
 export function readMarker(raw: string | null, storeId: string): PendingMarker | null {
-  if (raw == null) return null
+  if (raw === null || raw === undefined) return null
   if (/^T-[A-Za-z0-9-]+$/.test(raw)) return { reference: raw, legacy: true }
   let m: PaymentAttempt
   try { m = JSON.parse(raw) } catch { throw new Error('Existe una referencia de cobro no legible. Requiere revisión administrativa.') }
@@ -62,8 +62,8 @@ export function readMarker(raw: string | null, storeId: string): PendingMarker |
   if (present(m.settlementMinor) && (m.kind !== 'CASH' || !validMinor(m.settlementMinor) || BigInt(m.settlementMinor) > BigInt(m.amountMinor))) throw new Error('Importes pendientes no verificables')
   const physical = present(m.settlementMinor) ? m.settlementMinor : m.amountMinor
   if(!validMinor(m.amountMinor) || (m.kind==='CASH' ? !validMinor(m.tenderedMinor)||!validMinor(m.changeMinor)||BigInt(m.tenderedMinor!)-BigInt(m.changeMinor!)!==BigInt(physical) : m.tenderedMinor!==null||m.changeMinor!==null)) throw new Error('Importes pendientes no verificables')
-  if (m.authorizationReference != null && (typeof m.authorizationReference !== 'string' || m.authorizationReference.length > 100)) throw new Error('Referencia de autorización no verificable')
-  if (m.pendingOrderId != null && (typeof m.pendingOrderId !== 'string' || m.pendingOrderId.length>200)) throw new Error('Orden pendiente no verificable')
+  if (m.authorizationReference !== null && m.authorizationReference !== undefined && (typeof m.authorizationReference !== 'string' || m.authorizationReference.length > 100)) throw new Error('Referencia de autorización no verificable')
+  if (m.pendingOrderId !== null && m.pendingOrderId !== undefined && (typeof m.pendingOrderId !== 'string' || m.pendingOrderId.length>200)) throw new Error('Orden pendiente no verificable')
   for (const v of [m.amountMinor,m.tenderedMinor,m.changeMinor,m.settlementMinor ?? null]) if (v!==null) moneyNumber(BigInt(v))
   return m
 }

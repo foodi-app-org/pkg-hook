@@ -4,7 +4,7 @@ import { minor, moneyNumber } from 'exact-cart-totals'
 import { applyDiscountToCart, TypeDiscount } from './apply-discount-to-cart.utils'
 import { auditCart } from './cart-integrity.utils'
 import { exactMerchandise, exactTaxAddedMinor } from './exact-merchandise'
-import { effectiveTaxFields, isVatResponsible, resolveCartLineTax, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
+import { effectiveTaxFields, isUnclassifiedTax, isVatResponsible, resolveCartLineTax, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
 import { withFreshTaxFields } from './pricing-mismatch.utils'
 import { tableSessionToCart } from './table-session-cart.utils'
 
@@ -160,7 +160,6 @@ describe('H1/H2: impuesto efectivo del back (categoría → actividad → tienda
 
 describe('D-13 isUnclassifiedTax', () => {
   it('true solo con taxPreview.source UNCLASSIFIED; el NO_GRAVADO legal no avisa', () => {
-    const { isUnclassifiedTax } = require('./line-tax.utils') as typeof import('./line-tax.utils')
     expect(isUnclassifiedTax({ taxPreview: { source: 'UNCLASSIFIED' } })).toBe(true)
     expect(isUnclassifiedTax({ taxPreview: { source: 'PRODUCT' } })).toBe(false)
     expect(isUnclassifiedTax({ taxPreview: null })).toBe(false)
