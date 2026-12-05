@@ -303,6 +303,11 @@ export const GET_ONE_SALE = gql`
             courtesyAmount
             discountableSubtotal
             protectedExtras
+            taxIncluded
+            taxAdded
+            taxTotal
+            taxBase
+            taxBorneByMerchant
             productNet
             extraNet
             discountAmount
@@ -368,6 +373,7 @@ export const GET_ONE_SALE = gql`
                 gross
                 discountAmount
                 net
+                tax { code kind rate base amount included }
               }
             }
           }
@@ -484,6 +490,7 @@ export const GET_ONE_SALE = gql`
                 exCodeOptionExtra
                 exCode
                 state
+                check
               }
             }
 

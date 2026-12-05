@@ -4,11 +4,17 @@ import { REFUND_FIELDS } from '../useSaleRefunds'
 /** Reuses the canonical refund fragment exported by pkg-hook. */
 export const SALE_CANCELLATION_FIELDS = gql`
   fragment SaleCancellationFields on SaleCancellationView {
-    operationId operationPhase fiscalStatus
+    operationId operationPhase fiscalStatus fiscalDocumentReference fiscalIssuedAt
+    providerReference providerAmountMinor providerSettledAt providerVerifiedAt
     saleId saleReference historicalState cancellationStatus commercialStatus
     canRequest paymentKind originalMerchandiseMinor originalCollectedMinor
     excludedChargesMinor confirmedRefundMinor pendingRefundMinor effectiveMerchandiseMinor
     verified kardexVerified cashVerified providerVerified issues
+    charges {
+      paymentKind confirmedCollections pendingCollections appliedMinor settledMinor
+      roundingMinor merchandiseMinor tipMinor deliveryMinor unexplainedMinor
+    }
+    blockers { code amountMinor }
     latestCancellationRefund { ...RefundFields }
     lines {
       shoppingCartId soldProductId catalogProductId productName
@@ -68,6 +74,25 @@ export const REQUEST_CANCELLATION_MANUAL_REVIEW = gql`
     requestCancellationManualReview(input: $input) { ...SaleCancellationFields }
   }
   ${SALE_CANCELLATION_FIELDS}
+`
+export const VERIFY_CANCELLATION_PROVIDER_SETTLEMENT = gql`
+  mutation VerifyCancellationProviderSettlement($input: VerifyCancellationProviderSettlementInput!) {
+    verifyCancellationProviderSettlement(input: $input) { ...SaleCancellationFields }
+  }
+  ${SALE_CANCELLATION_FIELDS}
+`
+export const REGISTER_CANCELLATION_CREDIT_NOTE = gql`
+  mutation RegisterCancellationCreditNote($input: RegisterCancellationCreditNoteInput!) {
+    registerCancellationCreditNote(input: $input) { ...SaleCancellationFields }
+  }
+  ${SALE_CANCELLATION_FIELDS}
+`
+export const GET_SALE_CANCELLATION_FOLLOW_UPS = gql`
+  query GetSaleCancellationFollowUps($limit: Int) {
+    getSaleCancellationFollowUps(limit: $limit) {
+      operationId saleReference kind phase fiscalStatus providerVerified refundId requestedAt updatedAt nextAction
+    }
+  }
 `
 export const GET_SALE_CANCELLATION_LEDGER = gql`
   query GetSaleCancellationLedger($from: String!, $to: String!) {

@@ -4,7 +4,7 @@ import { minor, moneyNumber } from 'exact-cart-totals'
 import { applyDiscountToCart, TypeDiscount } from './apply-discount-to-cart.utils'
 import { auditCart } from './cart-integrity.utils'
 import { exactMerchandise, exactTaxAddedMinor } from './exact-merchandise'
-import { effectiveTaxFields, resolveCartLineTax, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
+import { effectiveTaxFields, isVatResponsible, resolveCartLineTax, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
 import { withFreshTaxFields } from './pricing-mismatch.utils'
 import { tableSessionToCart } from './table-session-cart.utils'
 
@@ -176,5 +176,29 @@ describe('D-13 isUnclassifiedTax', () => {
     const fresh = new Map([['p1', { ProPrice: 10000, taxPreview: { code: 'NO_GRAVADO', included: true, source: 'PRODUCT' } }]])
     const refreshed = withFreshTaxFields([line], fresh)
     expect(refreshed.products[0].unclassifiedTax).toBe(false)
+  })
+})
+
+describe('C1/C6: responsable de IVA efectivo (réplica de isVatResponsible del back)', () => {
+  const BAG_CATALOG = CATALOG.map(c => c.code === 'INC_BOLSA' ? { ...c, dianCode: '22' } : c)
+
+  it('SIMPLE sin dato del back cobra IVA; declarado no responsable pasa la familia IVA a NO_GRAVADO', () => {
+    expect(resolveCartLineTax({ taxCode: 'IVA_19' }, { ...ON, regime: 'REGIMEN_SIMPLE' }, BAG_CATALOG)?.code).toBe('IVA_19')
+    expect(resolveCartLineTax({ taxCode: 'IVA_19' }, { ...ON, regime: 'REGIMEN_SIMPLE', vatResponsible: false }, BAG_CATALOG))
+      .toEqual({ code: 'NO_GRAVADO', kind: 'PERCENT', rate: 0, included: true })
+    expect(resolveCartLineTax({ taxCode: 'INC_8' }, { ...ON, regime: 'REGIMEN_SIMPLE', vatResponsible: false }, BAG_CATALOG)?.code).toBe('INC_8')
+  })
+
+  it('el valor del back gana sobre el régimen; sin valor se deriva del régimen', () => {
+    expect(isVatResponsible({ regime: 'NO_RESPONSABLE_IVA' })).toBe(false)
+    expect(isVatResponsible({ regime: 'REGIMEN_SIMPLE', vatResponsible: null })).toBe(true)
+    expect(isVatResponsible({ regime: 'REGIMEN_SIMPLE', vatResponsible: false })).toBe(false)
+    expect(isVatResponsible({ regime: null })).toBe(true)
+  })
+
+  it('la bolsa (tributo DIAN 22) solo la cobra el responsable de IVA', () => {
+    expect(resolveCartLineTax({ taxCode: 'INC_BOLSA' }, ON, BAG_CATALOG)).toMatchObject({ code: 'INC_BOLSA', kind: 'PER_UNIT', amountPerUnit: 73 })
+    expect(resolveCartLineTax({ taxCode: 'INC_BOLSA' }, { ...ON, regime: 'NO_RESPONSABLE_IVA' }, BAG_CATALOG)?.code).toBe('NO_GRAVADO')
+    expect(resolveCartLineTax({ taxCode: 'INC_BOLSA' }, { ...ON, regime: 'REGIMEN_SIMPLE', vatResponsible: false }, BAG_CATALOG)?.code).toBe('NO_GRAVADO')
   })
 })

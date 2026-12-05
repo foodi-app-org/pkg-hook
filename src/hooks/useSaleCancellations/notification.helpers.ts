@@ -26,7 +26,16 @@ const KNOWN_CODES: Record<string, string> = {
   REFUND_CASH_OPERATOR: 'La devolución debe realizarla el responsable de la caja.',
   REFUND_CASH_NOT_REPRESENTABLE: 'El importe no es representable según la configuración de efectivo.',
   REFUND_PAYMENT_UNSUPPORTED: 'La venta no tiene un único pago original verificable.',
-  CANCELLATION_REFUND_LINK_PENDING: 'La operación está pendiente de vinculación. Consulta la conciliación antes de repetir.'
+  CANCELLATION_REFUND_LINK_PENDING: 'La operación está pendiente de vinculación. Consulta la conciliación antes de repetir.',
+  CANCELLATION_PHASE_CONFLICT: 'La cancelación cambió de estado. Actualiza la venta antes de continuar.',
+  CANCELLATION_PROVIDER_SAME_ACTOR: 'Quien confirmó la devolución no puede verificar su liquidación. Pide a otra persona que la concilie.',
+  CANCELLATION_PROVIDER_AMOUNT_MISMATCH: 'El importe liquidado por el proveedor no coincide con la devolución.',
+  CANCELLATION_PROVIDER_ALREADY_VERIFIED: 'La liquidación ya fue verificada con otra referencia.',
+  CANCELLATION_PROVIDER_NOT_CONFIRMED: 'Primero debe confirmarse la devolución con el comprobante del operador.',
+  CANCELLATION_CREDIT_NOTE_NOT_DUE: 'La nota crédito se registra cuando la cancelación está cerrada financieramente.',
+  CANCELLATION_CREDIT_NOTE_ALREADY_ISSUED: 'La cancelación ya tiene otra nota crédito registrada.',
+  CANCELLATION_ALREADY_REQUESTED: 'Ya existe una cancelación de esta venta. Resuélvela antes de iniciar otra.',
+  CANCELLATION_INVALID_INPUT: 'Revisa los datos: hay un campo obligatorio vacío o una fecha inválida.'
 }
 
 /** GraphQL errors may contain an application code in extensions.code. */
@@ -63,6 +72,20 @@ export function notificationForCancellation(view: SaleCancellationView, action: 
       description: 'La devolución ya existía y quedó enlazada. No se pagó dos veces.',
       backgroundColor: 'success'
     }
+  }
+  if (action === 'verifyProvider') return view.operationPhase === 'PROVIDER_VERIFIED' ? {
+    title: 'Liquidación conciliada',
+    description: 'La devolución quedó conciliada con el proveedor. Falta registrar la nota crédito.',
+    backgroundColor: 'success'
+  } : {
+    title: 'Revisar conciliación', description: 'La operación no quedó verificada. Consulta su estado.', backgroundColor: 'warning'
+  }
+  if (action === 'registerCreditNote') return view.fiscalStatus === 'CREDIT_NOTE_ISSUED' ? {
+    title: 'Nota crédito registrada',
+    description: 'La cancelación quedó cerrada contable y fiscalmente.',
+    backgroundColor: 'success'
+  } : {
+    title: 'Revisar nota crédito', description: 'No se pudo confirmar el registro. Consulta su estado.', backgroundColor: 'warning'
   }
   if (action === 'withdrawPending') return view.operationPhase === 'WITHDRAWN' ? {
     title: 'Solicitud retirada',

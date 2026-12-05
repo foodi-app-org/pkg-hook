@@ -11,17 +11,29 @@ import {
 import {
   CREATE_CLIENTS,
   DELETE_ONE_CLIENTS,
+  EDIT_ONE_CLIENT,
   GET_ALL_CLIENTS,
   GET_ONE_CLIENT,
-  EDIT_ONE_CLIENT
+  SET_CLIENT_STATUS
 } from './queries'
 
 import type { SendNotificationFn } from 'typesdefs'
 
+/* ---------- Tipos del contrato GraphQL ---------- */
 
-/* ---------- GraphQL-related Types ---------- */
+/** Estados visibles en listados. Los eliminados lógicamente nunca se listan. */
+export type ClientStatusFilter = 'active' | 'inactive'
 
-/** Generic GraphQL error context */
+/** Orden soportado por backend. */
+export type ClientSort = 'newest' | 'oldest' | 'name'
+
+/** Estados persistidos (clState): 0 inactivo, 1 activo, -1 eliminado. */
+export const CLIENT_STATE = {
+  INACTIVE: 0,
+  ACTIVE: 1,
+  DELETED: -1
+} as const
+
 type GQLErrorContext = {
   limit?: number
   value?: unknown
@@ -30,7 +42,7 @@ type GQLErrorContext = {
   __typename?: string
 }
 
-/** Generic GraphQL field error */
+/** Error de campo GraphQL. */
 export type GQLError = {
   path?: string
   message?: string
@@ -38,58 +50,65 @@ export type GQLError = {
   context?: GQLErrorContext
 }
 
-/** Client shape (shared fields from your queries) */
+/** Cliente tal como lo entrega el backend. */
 export type Client = {
   cliId?: string
   idStore?: string
-  idUser?: string
+  idUser?: string | null
   clState?: number
-  clientNumber?: string
+  clientNumber?: string | null
   ClientAddress?: string | null
-  gender?: string | null
+  gender?: number | null
   ccClient?: string | null
   clientLastName?: string | null
   clientName?: string | null
-  default?: boolean
+  default?: boolean | null
   createAt?: string | Date
   updateAt?: string | Date
 }
 
-/** Pagination metadata */
-type Pagination = {
+export type ClientPagination = {
   totalRecords?: number
   totalPages?: number
   currentPage?: number
 }
 
-/** Response wrappers */
-type GetAllClientsPayload = {
+export type ClientStatusCounts = {
+  active?: number
+  inactive?: number
+}
+
+/** Resultado de mutaciones de cliente. `code` es estable (VALIDATION, CONFLICT, HAS_HISTORY...). */
+export type ClientMutationResult = {
   success?: boolean
   message?: string
-  data?: Client[]
-  pagination?: Pagination
-  errors?: GQLError[]
+  code?: string | null
+  data?: Client | null
 }
 
 type GetAllClientsResponse = {
-  getAllClients?: GetAllClientsPayload
+  getAllClients?: {
+    success?: boolean
+    message?: string
+    data?: Client[]
+    pagination?: ClientPagination | null
+    counts?: ClientStatusCounts | null
+    errors?: GQLError[] | null
+  }
 }
 
-type GetAllClientsVars = {
-  idStore?: string
+export type GetAllClientsVars = {
   search?: string
-  min?: number
+  status?: ClientStatusFilter
+  sort?: ClientSort
+  withCounts?: boolean
+  fromDate?: string | Date
+  toDate?: string | Date
   max?: number
-  fromDate?: string
-  toDate?: string
   page?: number
-  order?: 'ASC' | 'DESC' | string
 }
 
-type GetOneClientResponse = {
-  getOneClients?: Client
-}
-
+type GetOneClientResponse = { getOneClients?: Client | null }
 type GetOneClientVars = { cliId?: string }
 
 type CreateClientsResponse = {
@@ -100,100 +119,150 @@ type CreateClientsResponse = {
     data?: Client
   }
 }
+type CreateClientsVars = { input: Record<string, any> }
 
-type CreateClientsVars = { input: Record<string, any> } // replace with strong type if available
+type EditOneClientResponse = { editOneClient?: ClientMutationResult }
+type EditOneClientVars = { input: Record<string, any> }
 
-type EditOneClientResponse = {
-  editOneClient?: {
-    success?: boolean
-    message?: string
-    errors?: GQLError[]
-  }
-}
+type SetClientStatusResponse = { setClientStatus?: ClientMutationResult }
+type SetClientStatusVars = { cliId: string, clState: number }
 
-type EditOneClientVars = { input: Record<string, any> } // replace with strong type if available
+type DeleteClientResponse = { deleteClient?: ClientMutationResult }
+type DeleteClientVars = { cliId?: string, clState: number }
 
-type DeleteClientResponse = {
-  deleteClient?: {
-    success?: boolean
-    message?: string
-  }
-}
-
-type DeleteClientVars = { cliId?: string; clState: number }
-
-/** Hook option shapes */
 type BaseHookOptions = {
   sendNotification?: SendNotificationFn
 }
 
-type UseGetClientsOptions = BaseHookOptions & {
-  max?: number
-  order?: 'ASC' | 'DESC' | string
+export type UseGetClientsOptions = BaseHookOptions & {
+  /** Estado del listado. Por defecto `active` (POS y flujos comerciales). */
+  status?: ClientStatusFilter
+  sort?: ClientSort
   search?: string
+  fromDate?: string | Date | null
+  toDate?: string | Date | null
+  max?: number
+  page?: number
+  /** Solicita contadores por estado en la misma consulta. */
+  withCounts?: boolean
+  /** Evita la consulta (p. ej. hasta tener sesión/tienda). */
+  skip?: boolean
 }
 
-/* ---------- Hooks (typed) ---------- */
+export type ClientListState = {
+  loading: boolean
+  buttonLoading: boolean
+  error?: ApolloError | null
+  pagination: ClientPagination | null
+  counts: ClientStatusCounts | null
+  refetch: (vars?: Partial<GetAllClientsVars>) => Promise<ApolloQueryResult<GetAllClientsResponse>>
+}
+
+/** Nombre de operación usado para refrescar todas las variantes del listado tras una mutación. */
+const LIST_OPERATION = 'getAllClients'
+
+/* ---------- Hooks ---------- */
 
 /**
- * useGetClients
+ * Variables del listado de clientes. Pura: sin Apollo, testeable.
+ * Vacíos se omiten para no crear claves de caché distintas por valores equivalentes.
  * @param root0
- * @param root0.max
- * @param root0.order
+ * @param root0.status
+ * @param root0.sort
  * @param root0.search
+ * @param root0.fromDate
+ * @param root0.toDate
+ * @param root0.max
+ * @param root0.page
+ * @param root0.withCounts
+ * @returns Variables GraphQL del listado (sin claves vacías).
+ */
+export const buildGetAllClientsVariables = ({
+  status = 'active',
+  sort = 'newest',
+  search,
+  fromDate,
+  toDate,
+  max = 100,
+  page = 1,
+  withCounts = false
+}: Omit<UseGetClientsOptions, keyof BaseHookOptions | 'skip'>): GetAllClientsVars => {
+  const term = (search ?? '').replace(/\s+/g, ' ').trim()
+  return {
+    status,
+    sort,
+    ...(term ? { search: term } : {}),
+    ...(fromDate ? { fromDate } : {}),
+    ...(toDate ? { toDate } : {}),
+    max,
+    page,
+    withCounts
+  }
+}
+
+/**
+ * Listado de clientes con filtros, orden y paginación resueltos en backend.
+ * Cambiar los parámetros vuelve a consultar; no hace falta refetch manual.
+ * @param root0
+ * @param root0.status
+ * @param root0.sort
+ * @param root0.search
+ * @param root0.fromDate
+ * @param root0.toDate
+ * @param root0.max
+ * @param root0.page
+ * @param root0.withCounts
+ * @param root0.skip
  * @param root0.sendNotification
- * @returns [clients, { loading, buttonLoading, error, refetch }]
+ * @returns [clients, { loading, buttonLoading, error, pagination, counts, refetch }]
  */
 export const useGetClients = ({
-  max,
-  order = 'DESC',
+  status = 'active',
+  sort = 'newest',
   search,
+  fromDate,
+  toDate,
+  max = 100,
+  page = 1,
+  withCounts = false,
+  skip = false,
   sendNotification = () => {}
-}: UseGetClientsOptions = {}): [
-  Client[],
-  {
-    loading: boolean
-    buttonLoading: boolean
-    error?: ApolloError | null
-    refetch: (vars?: Partial<GetAllClientsVars>) => Promise<ApolloQueryResult<GetAllClientsResponse>>
-  }
-] => {
-  const {
-    loading,
-    error,
-    called,
-    data,
-    refetch
-  } = useQuery<GetAllClientsResponse, GetAllClientsVars>(GET_ALL_CLIENTS, {
+}: UseGetClientsOptions = {}): [Client[], ClientListState] => {
+  const variables = buildGetAllClientsVariables({ status, sort, search, fromDate, toDate, max, page, withCounts })
+
+  const { loading, error, data, refetch } = useQuery<GetAllClientsResponse, GetAllClientsVars>(GET_ALL_CLIENTS, {
+    variables,
+    skip,
+    fetchPolicy: 'cache-and-network',
+    nextFetchPolicy: 'cache-first',
     onError: () => {
       sendNotification({
         title: 'Error',
-        description: 'Algo salió mal',
+        description: 'No fue posible cargar los clientes',
         backgroundColor: 'error'
       })
-    },
-    variables: {
-      search,
-      max: max ?? 100,
-      order
     }
   })
 
-  const clients = data?.getAllClients?.data ?? []
+  const payload = data?.getAllClients
+  const clients = payload?.data ?? []
 
   return [
     clients,
     {
-      loading: called ? false : loading,
+      loading,
       buttonLoading: loading,
       error,
-      refetch
+      pagination: payload?.pagination ?? null,
+      counts: payload?.counts ?? null,
+      refetch: refetch as ClientListState['refetch']
     }
   ]
 }
 
 /**
- * useDeleteClients
+ * Eliminación lógica. Pasar `clState: -1`. Backend rechaza clientes con historial.
+ * Refresca listados y contadores.
  * @param root0
  * @param root0.sendNotification
  * @returns [deleteFn, { loading, error }]
@@ -207,10 +276,12 @@ export const useDeleteClients = ({
   const [deleteClient, { loading, error }] = useMutation<DeleteClientResponse, DeleteClientVars>(
     DELETE_ONE_CLIENTS,
     {
+      refetchQueries: [LIST_OPERATION],
+      awaitRefetchQueries: false,
       onError: (err) => {
         sendNotification({
           title: 'Error',
-          description: err.message ?? 'Error deleting client',
+          description: err.message ?? 'No fue posible eliminar el cliente',
           backgroundColor: 'error'
         })
       }
@@ -221,7 +292,38 @@ export const useDeleteClients = ({
 }
 
 /**
- * useCreateClient
+ * Activa (`clState: 1`) o desactiva (`clState: 0`) un cliente sin eliminar su historial.
+ * Refresca listados y contadores.
+ * @param root0
+ * @param root0.sendNotification
+ * @returns [setStatusFn, { loading, error }]
+ */
+export const useSetClientStatus = ({
+  sendNotification = () => {}
+}: BaseHookOptions = {}): [
+  MutationFunction<SetClientStatusResponse, SetClientStatusVars>,
+  { loading: boolean; error?: ApolloError | null }
+] => {
+  const [setClientStatus, { loading, error }] = useMutation<SetClientStatusResponse, SetClientStatusVars>(
+    SET_CLIENT_STATUS,
+    {
+      refetchQueries: [LIST_OPERATION],
+      awaitRefetchQueries: false,
+      onError: (err) => {
+        sendNotification({
+          title: 'Error',
+          description: err.message ?? 'No fue posible cambiar el estado del cliente',
+          backgroundColor: 'error'
+        })
+      }
+    }
+  )
+
+  return [setClientStatus, { loading, error }]
+}
+
+/**
+ * Crea un cliente.
  * @param root0
  * @param root0.sendNotification
  * @returns [createFn, { loading, error }]
@@ -235,22 +337,24 @@ export const useCreateClient = ({
   const [createClients, { loading, error }] = useMutation<CreateClientsResponse, CreateClientsVars>(
     CREATE_CLIENTS,
     {
+      refetchQueries: [LIST_OPERATION],
+      awaitRefetchQueries: false,
       onError: () => {
         sendNotification({
-          title: '',
-          description: 'Error',
+          title: 'Error',
+          description: 'No fue posible registrar el cliente',
           backgroundColor: 'error'
         })
       }
     }
   )
 
-  // createClients is a function (never null), keep types strict
   return [createClients, { loading, error }]
 }
 
 /**
- * useEditClient
+ * Edita el perfil de un cliente. Pasar `updateAt` conocido en `input` para detectar conflictos.
+ * La entidad normalizada de Apollo se actualiza por `cliId`.
  * @param root0
  * @param root0.sendNotification
  * @returns [editFn, { loading, error, data }]
@@ -261,35 +365,24 @@ export const useEditClient = ({
   MutationFunction<EditOneClientResponse, EditOneClientVars>,
   { loading: boolean; error?: ApolloError | null; data?: EditOneClientResponse | null }
 ] => {
-  const [editOneClient, { loading, error, data }] = useMutation<
-    EditOneClientResponse,
-    EditOneClientVars
-  >(EDIT_ONE_CLIENT, {
-    onCompleted: (resp) => {
-      if (resp?.editOneClient?.success) {
-        return sendNotification({
-          title: 'Éxito',
-          description: resp.editOneClient.message ?? '',
-          backgroundColor: 'success'
+  const [editOneClient, { loading, error, data }] = useMutation<EditOneClientResponse, EditOneClientVars>(
+    EDIT_ONE_CLIENT,
+    {
+      onError: (err) => {
+        sendNotification({
+          title: 'Error',
+          description: err.message ?? 'No fue posible editar el cliente',
+          backgroundColor: 'error'
         })
       }
-      return undefined;
-    },
-    onError: (err) => {
-      // err.graphQLErrors may contain structured info; fallback to generic message
-      sendNotification({
-        title: 'Error',
-        description: err.message ?? 'Error editing client',
-        backgroundColor: 'error'
-      })
     }
-  })
+  )
 
   return [editOneClient, { loading, error, data }]
 }
 
 /**
- * useGetOneClient
+ * Consulta lazy de un cliente en cualquier estado.
  * @param root0
  * @param root0.sendNotification
  * @returns [getOneFn, { loading, error, data }]
@@ -300,19 +393,19 @@ export const useGetOneClient = ({
   LazyQueryExecFunction<GetOneClientResponse, GetOneClientVars>,
   { loading: boolean; error?: ApolloError | null; data?: GetOneClientResponse | null }
 ] => {
-  const [getOneClients, { data, loading, error }] = useLazyQuery<
-    GetOneClientResponse,
-    GetOneClientVars
-  >(GET_ONE_CLIENT, {
-    onError: (err) => {
-      sendNotification({
-        title: 'Error',
-        description: err.message ?? 'Error fetching client',
-        backgroundColor: 'error'
-      })
+  const [getOneClients, { data, loading, error }] = useLazyQuery<GetOneClientResponse, GetOneClientVars>(
+    GET_ONE_CLIENT,
+    {
+      fetchPolicy: 'network-only',
+      onError: (err) => {
+        sendNotification({
+          title: 'Error',
+          description: err.message ?? 'No fue posible cargar el cliente',
+          backgroundColor: 'error'
+        })
+      }
     }
-  })
+  )
 
-  // still returning the raw lazy exec function and current state
   return [getOneClients, { loading, error, data }]
 }

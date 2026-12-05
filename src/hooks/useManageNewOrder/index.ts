@@ -1,3 +1,4 @@
+import { gql } from '@apollo/client'
 import {
   useCallback,
   useEffect,
@@ -6,19 +7,21 @@ import {
   useState
 } from 'react'
 
-import { gql } from '@apollo/client'
-
 import { useOrderStatusTypes } from '../useOrderStatusTypes'
+
+import { mapInboxSummary, type InboxSummary, type InboxSaleSnapshot } from './commercial'
+import { createInboxDetailLoader } from './loadDetails'
+import { INBOX_COMMERCIAL_SUMMARY } from './queries'
+import { readOrderOperatorSchema } from './operator-schema'
+
 
 import type {
   OrderStatusType
 } from '../useOrderStatusTypes'
-
 import type {
   ApolloClient,
   NormalizedCacheObject
 } from '@apollo/client'
-
 import type { SendNotificationFn } from 'typesdefs'
 
 const MAX_RECENT_ORDERS = 100
@@ -28,6 +31,57 @@ const PERSISTED_ORDERS = 30
 const PERSISTED_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const RECENT_ORDERS_STORAGE_PREFIX = 'venty.recentOrders.v1:'
 const storageKey = (idStore: string): string => `${RECENT_ORDERS_STORAGE_PREFIX}${idStore}`
+
+const GET_ORDER_ADMINISTRATIVE = gql`
+  query GetOrderAdministrative($pCodeRef: String!) {
+    getOneSalesStore(pCodeRef: $pCodeRef) {
+      success
+      data {
+        idStore
+        pCodeRef
+        saleAttendant { employeeId name role }
+        cashPaymentEvidence { id actorRole actorEmployeeId actorEmployeeName }
+      }
+    }
+  }
+`
+
+const GET_ORDER_OPERATORS_WITH_NAME = gql`
+  query GetOrderOperatorsWithName($pCodeRef: String!) {
+    getOneSalesStore(pCodeRef: $pCodeRef) {
+      success
+      data {
+        idStore
+        pCodeRef
+        cashPaymentEvidence { id actorRole actorEmployeeId actorEmployeeName }
+      }
+    }
+  }
+`
+
+const GET_ORDER_OPERATORS = gql`
+  query GetOrderOperators($pCodeRef: String!) {
+    getOneSalesStore(pCodeRef: $pCodeRef) {
+      success
+      data {
+        idStore
+        pCodeRef
+        cashPaymentEvidence { id actorRole actorEmployeeId }
+      }
+    }
+  }
+`
+
+type OrderOperator = Pick<OrderPaymentContext, 'id' | 'actorRole' | 'actorEmployeeId' | 'actorEmployeeName'>
+type OrderAdministrative = {
+  operators: readonly OrderOperator[]
+  attendant: { employeeId?: string | null, name?: string | null, role?: 'EMPLOYEE' | 'SUPERADMIN' | null } | null
+}
+const operatorQueries = {
+  administrative: GET_ORDER_ADMINISTRATIVE,
+  named: GET_ORDER_OPERATORS_WITH_NAME,
+  legacy: GET_ORDER_OPERATORS
+}
 
 /**
  * Drops every store's persisted recent orders from this browser (logout: the next user must not inherit them).
@@ -60,22 +114,37 @@ const readPersistedOrders = (idStore: string): StoreOrder[] => {
     const cutoff = Date.now() - PERSISTED_MAX_AGE_MS
     return Array.isArray(parsed)
       ? parsed.filter(order => order?.idStore === idStore && typeof order.pCodeRef === 'string' && Date.parse(order.receivedAt) >= cutoff)
+        .map(withoutOperatorProfile)
       : []
   } catch {
     return []
   }
 }
 
+function withoutOperatorProfile (order: StoreOrder): StoreOrder {
+  if (!Array.isArray(order.cashPaymentEvidence)) return order
+  return {
+    ...order,
+    cashPaymentEvidence: order.cashPaymentEvidence.map(payment => {
+      const evidence = { ...payment }
+      delete evidence.actorEmployeeId
+      delete evidence.actorEmployeeName
+      delete evidence.actorRole
+      return evidence
+    })
+  }
+}
+
 const writePersistedOrders = (idStore: string, orders: StoreOrder[]): void => {
   if (idStore === '' || typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(storageKey(idStore), JSON.stringify(orders.slice(0, PERSISTED_ORDERS)))
+    window.localStorage.setItem(storageKey(idStore), JSON.stringify(orders.slice(0, PERSISTED_ORDERS).map(withoutOperatorProfile)))
   } catch { /* private mode or full storage: keep working in memory */ }
 }
 
 /**
  * Lightweight query used to hydrate incoming events.
- * Avoid fetching products and financial details.
+ * Fetches order status and payment attribution without product lines.
  */
 const GET_REALTIME_ORDER = gql`
   query GetRealtimeOrder($pCodeRef: String!) {
@@ -83,6 +152,7 @@ const GET_REALTIME_ORDER = gql`
       success
       message
       data {
+        ...InboxCommercialSummary
         id
         idStore
         pCodeRef
@@ -90,6 +160,10 @@ const GET_REALTIME_ORDER = gql`
         updatedAt
         pSState
         channel
+        cashPaymentEvidence {
+          id sessionId registerId registerName sessionOpenedAt actorId actorName
+          direction status methodNameSnapshot amountAppliedMinor
+        }
         statusOrder {
           idStatus
           name
@@ -105,6 +179,7 @@ const GET_REALTIME_ORDER = gql`
       }
     }
   }
+  ${INBOX_COMMERCIAL_SUMMARY}
 `
 
 export interface OrderEvent {
@@ -118,7 +193,26 @@ export type OrderSyncState =
   | 'synced'
   | 'error'
 
+export interface OrderPaymentContext {
+  id: string
+  sessionId: string
+  registerId?: string | null
+  registerName?: string | null
+  sessionOpenedAt?: string | null
+  actorId?: string | null
+  actorName?: string | null
+  actorRole?: 'EMPLOYEE' | 'SUPERADMIN' | null
+  actorEmployeeId?: string | null
+  actorEmployeeName?: string | null
+  direction: string
+  status: string
+  methodNameSnapshot: string
+  amountAppliedMinor: string
+}
+
 export interface StoreOrder extends OrderEvent {
+  commercial?: InboxSummary
+  cashPaymentEvidence?: OrderPaymentContext[] | null
   createdAt?: string
   updatedAt?: string
   pDatCre?: string
@@ -135,7 +229,7 @@ interface OrderDetailResponse {
   getOneSalesStore: {
     success: boolean
     message?: string
-    data?: Partial<StoreOrder> | null
+    data?: (Partial<StoreOrder> & InboxSaleSnapshot) | null
   }
 }
 
@@ -162,16 +256,32 @@ interface StoreScope {
   generation: number
   processed: Set<string>
   pending: Map<string, Promise<void>>
+  refresh?: Promise<void>
 }
 
+/**
+ *
+ * @param value
+ * @returns The normalized uppercase status.
+ */
 function normalizeStatus(value?: string): string {
   return String(value ?? '').trim().toUpperCase()
 }
 
+/**
+ *
+ * @param order
+ * @returns The stable store and sale reference key.
+ */
 function getOrderKey(order: OrderEvent): string {
   return `${order.idStore}:${order.pCodeRef}`
 }
 
+/**
+ *
+ * @param order
+ * @returns The received timestamp in milliseconds, or zero when invalid.
+ */
 function getOrderTime(order: StoreOrder): number {
   const time = Date.parse(order.receivedAt)
 
@@ -186,6 +296,35 @@ export const useManageNewOrder = ({
   sendNotification,
   playNotificationSound
 }: UseManageNewOrderProps) => {
+  const loadOrderDetails = useMemo(() => createInboxDetailLoader(client, idStore), [client, idStore])
+  const loadOrderAdministrative = useCallback(async (reference: string): Promise<OrderAdministrative> => {
+    const empty = { operators: [], attendant: null }
+    if (idStore === '') return empty
+    const data = await readOrderOperatorSchema(schema => client.query<{
+      getOneSalesStore?: {
+        success: boolean
+        data?: {
+          idStore: string
+          pCodeRef: string
+          cashPaymentEvidence?: OrderOperator[] | null
+          saleAttendant?: OrderAdministrative['attendant']
+        } | null
+      } | null
+    }>({
+      query: operatorQueries[schema],
+      variables: { pCodeRef: reference },
+      fetchPolicy: 'no-cache',
+      errorPolicy: 'all',
+      context: { queryDeduplication: false }
+    }))
+    const result = data?.getOneSalesStore
+    const sale = result?.data
+    if (result?.success !== true || sale?.idStore !== idStore || sale.pCodeRef !== reference) return empty
+    return { operators: sale.cashPaymentEvidence ?? [], attendant: sale.saleAttendant ?? null }
+  }, [client, idStore])
+  const loadOrderOperators = useCallback(async (reference: string): Promise<readonly OrderOperator[]> =>
+    (await loadOrderAdministrative(reference)).operators, [loadOrderAdministrative])
+
   const {
     data: statusTypes,
     loading: loadingStatusTypes,
@@ -325,17 +464,15 @@ export const useManageNewOrder = ({
         return previous
       }
 
-      return {
-        ...previous,
-        orders: previous.orders.map(order =>
-          order.pCodeRef === pCodeRef
-            ? {
-                ...order,
-                ...patch
-              }
-            : order
-        )
-      }
+      const index = previous.orders.findIndex(order => order.pCodeRef === pCodeRef)
+      if (index === -1) return previous
+      const order = previous.orders[index]
+      const keys = Object.keys(patch) as Array<keyof StoreOrder>
+      if (keys.every(key => Object.is(order[key], patch[key]))) return previous
+
+      const orders = [...previous.orders]
+      orders[index] = { ...order, ...patch }
+      return { ...previous, orders }
     })
   }, [idStore])
 
@@ -412,6 +549,7 @@ export const useManageNewOrder = ({
 
         updateOrder(event.pCodeRef, {
           ...detail,
+          commercial: mapInboxSummary(detail),
 
           // Preserve the realtime identity.
           id: event.id,
@@ -543,33 +681,44 @@ export const useManageNewOrder = ({
   // Manual synchronization.
   // --------------------------------------------------
 
-  const refreshOrders = useCallback(async () => {
+  const refreshOrders = useCallback((): Promise<void> => {
+    if (!scope.active || !idStore) return Promise.resolve()
+    if (scope.refresh) return scope.refresh
+
     const current = ordersRef.current.filter(
       order => order.idStore === idStore
     )
+    const alreadyPending = new Map(scope.pending)
 
-    await Promise.allSettled([
-      refetchStatusTypes(),
+    const request = Promise.resolve().then(async () => {
+      if (!scope.active) return
+      await Promise.allSettled([
+        refetchStatusTypes(),
 
-      // Refresh known orders in small batches.
-      (async () => {
-        const batchSize = 4
+        // Refresh known orders in small batches.
+        (async () => {
+          const batchSize = 4
 
-        for (
-          let index = 0;
-          index < current.length;
-          index += batchSize
-        ) {
-          if (!scope.active) break
+          for (
+            let index = 0;
+            index < current.length;
+            index += batchSize
+          ) {
+            if (!scope.active) break
 
-          await Promise.allSettled(
-            current
-              .slice(index, index + batchSize)
-              .map(hydrateOrder)
-          )
-        }
-      })()
-    ])
+            await Promise.allSettled(
+              current
+                .slice(index, index + batchSize)
+                .map(order => alreadyPending.get(getOrderKey(order)) ?? hydrateOrder(order))
+            )
+          }
+        })()
+      ])
+    }).finally(() => {
+      if (scope.refresh === request) scope.refresh = undefined
+    })
+    scope.refresh = request
+    return request
   }, [
     idStore,
     scope,
@@ -604,6 +753,9 @@ export const useManageNewOrder = ({
     orders,
     {
       handleNewOrder,
+      loadOrderDetails,
+      loadOrderOperators,
+      loadOrderAdministrative,
       refreshOrders,
       retryOrder,
       statusTypes,
@@ -612,3 +764,6 @@ export const useManageNewOrder = ({
     }
   ] as const
 }
+
+export { mapProductLines, defaultTaxLabel, defaultResolveImage } from './productLine'
+export type { SaleProductLine, SoldCartSnapshot } from './productLine'

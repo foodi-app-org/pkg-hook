@@ -34,72 +34,92 @@ mutation createClients ($input: IClients) {
   }
 }
 `
+/** Campos de cliente que el frontend consume (contrato GraphQL vigente). */
+const CLIENT_FIELDS = `
+  cliId
+  idStore
+  idUser
+  clState
+  clientNumber
+  ClientAddress
+  ccClient
+  gender
+  clientLastName
+  clientName
+  default
+  createAt
+  updateAt
+`
+
+const CLIENT_ERROR_FIELDS = `
+  path
+  message
+  type
+`
+
 export const DELETE_ONE_CLIENTS = gql`
 mutation deleteClient($cliId: ID, $clState: Int!) {
   deleteClient(cliId: $cliId, clState: $clState) {
     success
     message
+    code
+    data { ${CLIENT_FIELDS} }
   }
 }
 `
-export const GET_ALL_CLIENTS = gql`
-query getAllClients($idStore: ID, $search: String, $min: Int, $max: Int, $fromDate: DateTime, $toDate: DateTime, $page: Int) {
-  getAllClients(idStore: $idStore, search: $search, min: $min, max: $max, fromDate: $fromDate, toDate: $toDate, page: $page) {
+
+export const SET_CLIENT_STATUS = gql`
+mutation setClientStatus($cliId: ID!, $clState: Int!) {
+  setClientStatus(cliId: $cliId, clState: $clState) {
     success
     message
-    data {
-      cliId
-      idStore
-      gender
-      clState
-      clientNumber
-      ccClient
-      clientLastName
-      
-      clientName
-      default
-      createAt
-      updateAt
-    }
+    code
+    data { ${CLIENT_FIELDS} }
+  }
+}
+`
+
+export const GET_ALL_CLIENTS = gql`
+query getAllClients(
+  $search: String
+  $status: String
+  $sort: String
+  $withCounts: Boolean
+  $fromDate: DateTime
+  $toDate: DateTime
+  $max: Int
+  $page: Int
+) {
+  getAllClients(
+    search: $search
+    status: $status
+    sort: $sort
+    withCounts: $withCounts
+    fromDate: $fromDate
+    toDate: $toDate
+    max: $max
+    page: $page
+  ) {
+    success
+    message
+    data { ${CLIENT_FIELDS} }
     pagination {
       totalRecords
       totalPages
       currentPage
     }
-    errors {
-      path
-      message
-      type
-      context {
-        limit
-        value
-        label
-        key
-      }
+    counts {
+      active
+      inactive
     }
+    errors { ${CLIENT_ERROR_FIELDS} }
   }
 }
-
-
 `
+
 export const GET_ONE_CLIENT = gql`
 query getOneClients($cliId: ID) {
-  getOneClients(cliId: $cliId) {
-    cliId
-    idStore
-    idUser
-    clState
-    clientNumber
-    ClientAddress
-    gender
-    ccClient
-    clientLastName
-    clientName
-    default
-    createAt
-    updateAt
-
-  }
+  getOneClients(cliId: $cliId) { ${CLIENT_FIELDS} }
 }
 `
 
@@ -108,6 +128,8 @@ mutation editOneClient($input: IClients) {
   editOneClient(input: $input) {
     success
     message
+    code
+    data { ${CLIENT_FIELDS} }
   }
 }
 `

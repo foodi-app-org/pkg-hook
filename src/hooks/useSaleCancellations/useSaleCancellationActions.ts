@@ -10,7 +10,9 @@ import {
   CANCEL_UNPAID_SALE_ORDER,
   CONFIRM_EXTERNAL_SALE_CANCELLATION,
   RECOVER_STUCK_SALE_CANCELLATION,
+  REGISTER_CANCELLATION_CREDIT_NOTE,
   REQUEST_CANCELLATION_MANUAL_REVIEW,
+  VERIFY_CANCELLATION_PROVIDER_SETTLEMENT,
   REQUEST_FULL_SALE_CANCELLATION,
   WITHDRAW_PENDING_SALE_CANCELLATION
 } from './queries'
@@ -19,7 +21,9 @@ import type {
   CancelUnpaidOrderInput,
   ConfirmExternalSaleCancellationInput,
   RecoverStuckSaleCancellationInput,
+  RegisterCancellationCreditNoteInput,
   RequestCancellationManualReviewInput,
+  VerifyCancellationProviderSettlementInput,
   RequestFullSaleCancellationInput,
   SaleCancellationAction,
   SaleCancellationRecoveryResult,
@@ -31,6 +35,7 @@ import type {
 /** Names of ACTIVE GraphQL operations to refresh, not a mutation-side ledger calculator. */
 const DEFAULT_REFETCH_QUERIES = [
   'GetSaleCancellation',
+  'GetSaleCancellationFollowUps',
   'GetSaleCancellationLedger',
   'GetSaleRefundPreview',
   'GetSaleRefunds',
@@ -98,6 +103,16 @@ export function useSaleCancellationActions(options: SaleCancellationActionsOptio
     { recoverStuckSaleCancellation: SaleCancellationRecoveryResult },
     { input: RecoverStuckSaleCancellationInput }
   >(RECOVER_STUCK_SALE_CANCELLATION, { fetchPolicy: 'no-cache', errorPolicy: 'none' })
+
+  const [verifyMutation, verifyState] = useMutation<
+    { verifyCancellationProviderSettlement: SaleCancellationView },
+    { input: VerifyCancellationProviderSettlementInput }
+  >(VERIFY_CANCELLATION_PROVIDER_SETTLEMENT, { fetchPolicy: 'no-cache', errorPolicy: 'none' })
+
+  const [creditNoteMutation, creditNoteState] = useMutation<
+    { registerCancellationCreditNote: SaleCancellationView },
+    { input: RegisterCancellationCreditNoteInput }
+  >(REGISTER_CANCELLATION_CREDIT_NOTE, { fetchPolicy: 'no-cache', errorPolicy: 'none' })
 
   const notify = useCallback((message: {
     title: string
@@ -192,17 +207,43 @@ export function useSaleCancellationActions(options: SaleCancellationActionsOptio
       return r.data?.recoverStuckSaleCancellation?.cancellation
     }, saleReference), [execute, recoverMutation])
 
+  /**
+   * Conciliación con el proveedor: no mueve dinero. La debe hacer una persona distinta de quien confirmó.
+   * Reintentar con la misma evidencia es idempotente; otra evidencia se rechaza.
+   * @param input
+   * @param saleReference
+   */
+  const verifyProvider = useCallback(async (input: VerifyCancellationProviderSettlementInput, saleReference?: string) =>
+    execute('verifyProvider', async () => {
+      const r = await verifyMutation({ variables: { input } })
+      return r.data?.verifyCancellationProviderSettlement
+    }, saleReference), [execute, verifyMutation])
+
+  /**
+   * Registra la nota crédito emitida (misma referencia = idempotente).
+   * @param input
+   * @param saleReference
+   */
+  const registerCreditNote = useCallback(async (input: RegisterCancellationCreditNoteInput, saleReference?: string) =>
+    execute('registerCreditNote', async () => {
+      const r = await creditNoteMutation({ variables: { input } })
+      return r.data?.registerCancellationCreditNote
+    }, saleReference), [execute, creditNoteMutation])
+
   return {
     requestFull,
+    verifyProvider,
+    registerCreditNote,
     recoverStuck,
     confirmExternal,
     withdrawPending,
     cancelUnpaid,
     requestManualReview,
     busy: pendingAction !== null || requestState.loading || confirmState.loading ||
-      withdrawState.loading || unpaidState.loading || manualState.loading || recoverState.loading,
+      withdrawState.loading || unpaidState.loading || manualState.loading || recoverState.loading ||
+      verifyState.loading || creditNoteState.loading,
     pendingAction,
     mutationError: requestState.error ?? confirmState.error ?? withdrawState.error ??
-      unpaidState.error ?? manualState.error ?? recoverState.error ?? null
+      unpaidState.error ?? manualState.error ?? recoverState.error ?? verifyState.error ?? creditNoteState.error ?? null
   }
 }

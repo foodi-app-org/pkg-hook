@@ -4,6 +4,8 @@ import type { LineTax } from 'exact-cart-totals'
 export interface LineTaxProfile {
   taxEnabled: boolean
   regime?: string | null
+  /** C1: responsable de IVA efectivo que resolvió el back; ausente/null = se deriva del régimen. */
+  vatResponsible?: boolean | null
   defaultTaxCode?: string | null
   pricesIncludeTax?: boolean | null
 }
@@ -13,6 +15,8 @@ export interface LineTaxCategory {
   code: string
   family: string
   kind: string
+  /** Tributo DIAN ('22' = bolsas plásticas). */
+  dianCode?: string | null
   rate?: number | null
   amountPerUnit?: number | null
 }
@@ -43,6 +47,18 @@ export const effectiveTaxFields = (
   unclassifiedTax: isUnclassifiedTax(product)
 })
 
+/** Tributo DIAN del impuesto de bolsas plásticas (art. 512-15 ET: solo lo recauda el responsable de IVA). */
+const BAG_DIAN_CODE = '22'
+
+/**
+ * C1: responsable de IVA efectivo (misma regla que `isVatResponsible` del back): el valor que envía el
+ * back o, si no llega, derivado del régimen (solo NO_RESPONSABLE_IVA → no responsable).
+ * @param profile perfil fiscal de la tienda.
+ * @returns true si la tienda recauda IVA.
+ */
+export const isVatResponsible = (profile: Pick<LineTaxProfile, 'regime' | 'vatResponsible'>): boolean =>
+  typeof profile.vatResponsible === 'boolean' ? profile.vatResponsible : profile.regime !== 'NO_RESPONSABLE_IVA'
+
 // '' o espacios = sin código (igual que blankToNull del back).
 const blankToNull = (code: string | null | undefined): string | null =>
   typeof code === 'string' && code.trim() ? code.trim() : null
@@ -53,7 +69,8 @@ const blankToNull = (code: string | null | undefined): string | null =>
  * - `taxEnabled` false → null (nada cambia).
  * - Código = producto ?? efectivo del back (`taxPreview`: categoría → actividad de la categoría → tienda)
  *   ?? default de la tienda; sin ninguno → NO_GRAVADO (R5.09, igual que register-sale del back).
- * - NO_RESPONSABLE_IVA → categorías de familia IVA pasan a NO_GRAVADO.
+ * - No responsable de IVA (C1: valor del back o régimen) → la familia IVA y el impuesto de bolsas
+ *   (tributo DIAN 22) pasan a NO_GRAVADO.
  * - included = producto ?? efectivo del back ?? tienda ?? true (Ley 1480 art. 26).
  * Lanza si el código no está en el catálogo cargado (el back también rechaza la venta).
  * @param product campos fiscales del producto.
@@ -71,7 +88,7 @@ export const resolveCartLineTax = (
   const find = (code: string) => categories.find(c => c.code === code)
   let category = find(rawCode)
   if (!category) throw new Error(`Categoría de impuesto desconocida: ${rawCode}`)
-  if (profile.regime === 'NO_RESPONSABLE_IVA' && category.family === 'IVA') {
+  if (!isVatResponsible(profile) && (category.family === 'IVA' || category.dianCode === BAG_DIAN_CODE)) {
     category = find('NO_GRAVADO')
     if (!category) throw new Error('Categoría de impuesto desconocida: NO_GRAVADO')
   }

@@ -33,6 +33,8 @@ export interface StoreTaxProfile {
   regimeSource?: string | null
   /** RESPONSABLE_IVA | NO_RESPONSABLE_IVA | REGIMEN_SIMPLE */
   regime?: string | null
+  /** C1: responsable de IVA efectivo (declarado en el perfil legal o derivado del régimen). */
+  vatResponsible?: boolean | null
   defaultTaxCode?: string | null
   pricesIncludeTax?: boolean | null
   deliveryTaxable: boolean

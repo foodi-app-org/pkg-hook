@@ -25,6 +25,7 @@ export const GET_STORE_TAX_PROFILE = gql`
       primaryActivityName
       regime
       regimeSource
+      vatResponsible
       defaultTaxCode
       pricesIncludeTax
       deliveryTaxable

@@ -1,9 +1,9 @@
 import { gql, useApolloClient, useMutation, useQuery } from '@apollo/client'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { INVENTORY_AVAILABILITY } from '../useInventoryAvailability'
 
-export const INVENTORY_COMMITMENT_LOCATOR = gql`
+const locatorQuery = (includeMetadata: boolean) => gql`
   query inventoryCommitmentLocator($unitType: String!, $unitId: ID!) {
     inventoryCommitmentLocator(unitType: $unitType, unitId: $unitId) {
       unitType
@@ -33,12 +33,27 @@ export const INVENTORY_COMMITMENT_LOCATOR = gql`
           customerName
           reference
           status
+          ${includeMetadata ? 'createdAt updatedAt channel' : ''}
           handlers { userId name }
         }
       }
     }
   }
 `
+
+export const INVENTORY_COMMITMENT_LOCATOR = locatorQuery(true)
+const LEGACY_COMMITMENT_LOCATOR = locatorQuery(false)
+
+export const isUnsupportedLocatorMetadata = (error: unknown): boolean => {
+  const failure = error as {
+    graphQLErrors?: ReadonlyArray<{ message?: string }>;
+    networkError?: { result?: { errors?: ReadonlyArray<{ message?: string }> } };
+  } | null | undefined
+  const errors = [...(failure?.graphQLErrors ?? []), ...(failure?.networkError?.result?.errors ?? [])]
+  return errors.length > 0 && errors.every(({ message }) =>
+    /Cannot query field "(createdAt|updatedAt|channel)" on type "InventoryCommitmentLocationDetail"/.test(message ?? '')
+  )
+}
 
 /** Frees reservations of anomalous origins of one unit (dryRun = preview only). Full scope required. */
 export const RELEASE_ANOMALOUS_COMMITMENTS = gql`
@@ -87,6 +102,9 @@ export interface CommitmentLocation {
     customerName: string | null
     reference: string | null
     status: string | null
+    createdAt?: string | null
+    updatedAt?: string | null
+    channel?: string | null
     handlers: Array<{ userId: string; name: string | null }>
   } | null
 }
@@ -162,12 +180,19 @@ export const useInventoryCommitmentLocator = ({ unitId, unitType = 'PRODUCT', re
   storeId?: string | null
 }) => {
   const skip = !unitId
-  const { data, loading, error, refetch } = useQuery<{ inventoryCommitmentLocator: CommitmentLocator }>(INVENTORY_COMMITMENT_LOCATOR, {
+  const [legacy, setLegacy] = useState(false)
+  const document = legacy ? LEGACY_COMMITMENT_LOCATOR : INVENTORY_COMMITMENT_LOCATOR
+  const { data, loading, error, refetch } = useQuery<{ inventoryCommitmentLocator: CommitmentLocator }>(document, {
     variables: { unitType, unitId: unitId ?? '' },
     skip,
     fetchPolicy: 'network-only',
     notifyOnNetworkStatusChange: true
   })
+
+  const retryWithoutMetadata = !legacy && isUnsupportedLocatorMetadata(error)
+  useEffect(() => {
+    if (retryWithoutMetadata) setLegacy(true)
+  }, [retryWithoutMetadata])
 
   const last = useRef<LocatorRevisionState>({ skip, unitId, unitType, revision })
   useEffect(() => {
@@ -228,8 +253,8 @@ export const useInventoryCommitmentLocator = ({ unitId, unitType = 'PRODUCT', re
     releaseAnomalies,
     releasing,
     locator: skip ? null : data?.inventoryCommitmentLocator ?? null,
-    loading: !skip && loading,
-    error: skip ? undefined : error,
+    loading: !skip && (loading || retryWithoutMetadata),
+    error: skip || retryWithoutMetadata ? undefined : error,
     refetch: async () => { if (!skip) await refetch() }
   }
 }

@@ -66,26 +66,10 @@ export function verifyCheckoutAmounts(merchandise: unknown, delivery: unknown, c
  * @param input.baseMessage
  * @param input.confirmed
  * @param input.zero
- * @param input.referenceIssue PAY-5: falta la referencia de autorización (tarjeta/transferencia); bloquea como cualquier motivo.
  */
-export function paymentGate(input: {enabled:boolean;known:boolean;locked:boolean;issue:string;amountIssue:string;baseReady:boolean;baseMessage:string;confirmed:boolean;zero:boolean;referenceIssue?:string}) {
-  const reason=input.issue || input.amountIssue || input.referenceIssue || (!input.baseReady ? input.baseMessage || 'Revisa los datos del pago.' : '') || (input.enabled && !input.known ? 'Consultando la sesión de caja…' : '') || (input.locked ? 'Hay una operación pendiente.' : '')
+export function paymentGate(input: {enabled:boolean;known:boolean;locked:boolean;issue:string;amountIssue:string;baseReady:boolean;baseMessage:string;confirmed:boolean;zero:boolean}) {
+  const reason=input.issue || input.amountIssue || (!input.baseReady ? input.baseMessage || 'Revisa los datos del pago.' : '') || (input.enabled && !input.known ? 'Consultando la sesión de caja…' : '') || (input.locked ? 'Hay una operación pendiente.' : '')
   const ready=input.enabled&&input.known&&!input.locked&&!reason
   const confirmed=ready&&input.confirmed
   return {ready,confirmed,reason,canSubmit:!reason&&(!input.enabled||confirmed),message:reason||(input.enabled&&!confirmed?(input.zero?'Confirma la venta sin cobro.':'Confirma que recibiste el pago.'):'')}
-}
-
-/** PAY-5: mensaje cuando el medio exige referencia de autorización y no se ingresó. */
-export const AUTHORIZATION_REFERENCE_REQUIRED = 'Ingresa la referencia de autorización del datáfono o de la transferencia'
-/**
- * PAY-5: motivo de bloqueo por referencia faltante ('' si no aplica). Misma regla que buildPaymentAttempt:
- * solo con caja controlada, medio CARD/BANK_TRANSFER e importe mayor que 0.
- * @param input datos del cobro.
- * @param input.required el medio configurado exige referencia (caja controlada + CARD/BANK_TRANSFER).
- * @param input.reference referencia escrita por el cajero.
- * @param input.total total a cobrar.
- * @returns mensaje o ''.
- */
-export function authorizationReferenceIssue (input: { required: boolean; reference: string; total: number }): string {
-  return input.required && input.total > 0 && !input.reference.trim() ? AUTHORIZATION_REFERENCE_REQUIRED : ''
 }

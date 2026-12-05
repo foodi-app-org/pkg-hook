@@ -1,6 +1,6 @@
 import { minor, moneyNumber } from 'exact-cart-totals'
 import { canSelectMore, findSelectionError, ruleFromGroup } from '../../utils/optionalSelection'
-import { resolveFinancialMethod, paymentChoices, verifyCheckoutAmounts, paymentGate, authorizationReferenceIssue } from './helpers/checkout-readiness'
+import { resolveFinancialMethod, paymentChoices, verifyCheckoutAmounts, paymentGate } from './helpers/checkout-readiness'
 import { resolveSessionPaymentMethods } from './helpers/session-payment-methods'
 import { exactMerchandise, exactTaxAddedMinor } from './helpers/exact-merchandise'
 import { withCartTaxes, type LineTaxCategory, type LineTaxProfile } from './helpers/line-tax.utils'
@@ -15,7 +15,7 @@ import { sellableStock } from './helpers/sellable-stock.utils'
 import { toExtraInput, toOptionalInput, toSaleLineInput } from './helpers/extra-input.utils'
 import { reservationCredit, withOwnReservation } from './helpers/own-reservation.utils'
 import { roundingApplies, roundingSignature, useCashRoundingConsent } from './helpers/useCashRoundingConsent'
-import { REFERENCE_REQUIRED_KINDS, buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
+import { AUTHORIZATION_REFERENCE_KINDS, buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
 import {
   useApolloClient,
   useLazyQuery,
@@ -53,7 +53,8 @@ import { useStore } from '../useStore'
 import { useGetAllPaymentMethods } from '../usePaymentMethod/useGetAllPaymentMethods'
 import { useDeliveryCheckout, REGISTER_SALE_WITH_DELIVERY, type DeliveryDraft } from '../useDeliveryCheckout'
 import { adjustLineQuantity, planStockShortfallAdjust, type SaleErrorLike, type StockShortfall, stockShortfallOf } from './helpers/stock-shortfall.utils'
-import { calculateCashCheckout, type CashReceivedMode } from './helpers/cash-checkout.utils'
+import { calculateCashCheckout, type CashCheckoutInfo, type CashReceivedMode } from './helpers/cash-checkout.utils'
+import { buildSaleVariables, alreadyRegisteredSaleNotice, createSaleAttemptTracker, isAlreadyRegisteredSale, SALE_INTENT_PLACEHOLDER, saleAmountsIssue, saleCartBlock, saleCheckoutBlock, saleIntentFingerprint, salePreflightBlock, type SaleAttemptKeys } from './helpers/sale-submission.utils'
 import { auditCart, auditPayloadSubtotal, repriceCartAfterMutation, validateDiscountPayload } from './helpers/cart-integrity.utils'
 import { cartLinesTotal, multiplyMoneyCents, settledExtrasTotal, sumMoneyCents } from './helpers/money-minor.utils'
 import { clearNonCashChange, dispatchWithPaymentChange, hasUnresolvedChange, paymentChangeForMutation, resolveSelectedPaymentKind } from './helpers/payment-kind.utils'
@@ -287,15 +288,18 @@ export const useSales = ({
         ? 'warning'
         : 'error'
 
-    sendNotification({
-      backgroundColor,
-      title: isSuccess ? 'Éxito' : hasStockError ? 'Sin stock' : 'Error',
-      description
-    })
-    setAlertBox({
-      message: description,
-      type: (isSuccess ? 'success' : 'error') as AlertBoxType
-    })
+    // F-01/R3: an existing sale is not a new success; the submit flow emits the only (warning) notice.
+    if (!isAlreadyRegisteredSale(isSuccess, response?.message)) {
+      sendNotification({
+        backgroundColor,
+        title: isSuccess ? 'Éxito' : hasStockError ? 'Sin stock' : 'Error',
+        description
+      })
+      setAlertBox({
+        message: description,
+        type: (isSuccess ? 'success' : 'error') as AlertBoxType
+      })
+    }
     if (rawMessage === 'Token expired') {
       onClickLogout({
         refresh: true,
@@ -881,7 +885,7 @@ export const useSales = ({
   const cashSessionPaymentPolicy = useCashSessionPaymentPolicy({
     sessionId: cashControl.session?.status === 'OPEN' ? cashControl.session.id : null,
     enabled: cashManagementEnabled && cashControl.enabled && cashControl.known &&
-      cashControl.session?.status === 'OPEN'
+      cashControl.session?.status === 'OPEN' && cashControl.session.openedBy === cashControl.access?.actorId
   })
 
   const methodResolution = resolveFinancialMethod(cashControl.methods, data.payId)
@@ -925,6 +929,10 @@ export const useSales = ({
   const cashActorRef = useRef(cashControl.access?.actorId)
   cashActorRef.current = cashControl.access?.actorId
   const storageKey = `venty:pending-cash-sale:${cashStore}`
+  // F-01: last sale sent without cash control whose outcome is not confirmed (reused on an identical retry).
+  // Persisted per store (hash + keys only) so a reload, which restores the cart from cookie, keeps it.
+  const saleAttemptKey = cashStore ? `pos:unconfirmed-sale:${cashStore}` : ''
+  const saleAttempts = useMemo(() => createSaleAttemptTracker(() => sessionStorage, saleAttemptKey), [saleAttemptKey])
   const [markerState, setMarkerState] = useState<{ scope:string; ready:boolean; marker:PendingMarker|null; error:string }>({scope:'',ready:false,marker:null,error:''})
   const markerRef = useRef<PendingMarker|null>(null)
   const attemptRef = useRef<{ marker:PaymentAttempt; variables:Record<string,unknown>; pendingOrderId:string|null }|null>(null)
@@ -1190,6 +1198,24 @@ export const useSales = ({
     setDataExtra((prev) => { return decrementExtra(prev as any, exPid) })
   }
 
+  const handleSetExtraQuantity = (exPid: string | number, quantity: number) => {
+    if (!Number.isSafeInteger(quantity)) return
+    setDataExtra(prev => prev.map(extra => {
+      if (extra.exPid !== exPid) return extra
+
+      // ExtProductFoodInput.quantity is a GraphQL Int.
+      const max = Math.min(2_147_483_647, extra.manageStock ? Math.floor(sellableStock(extra)) : Infinity)
+      const next = Math.max(0, Math.min(max, quantity))
+      const totalCents = multiplyMoneyCents(extra.extraPrice ?? 0, next)
+      if (totalCents === null) return extra
+      return {
+        ...extra,
+        quantity: next,
+        newExtraPrice: totalCents / 100
+      }
+    }))
+  }
+
   /**
    * Remove an added complement from the current selection.
    *
@@ -1332,6 +1358,8 @@ export const useSales = ({
   const deliveryCheckout = useDeliveryCheckout({storeId: String(idStore ?? ''), enabled: deliveryCheckoutEnabled, net: totalProductsPrice, hasItems: Boolean(data.PRODUCT?.length), tip})
   // Sin productos no hay propina: un carrito nuevo vuelve a 0 (también tras registrar la venta).
   useEffect(() => { if (!data.PRODUCT?.length) setTipState(0) }, [data.PRODUCT?.length])
+  // An emptied cart ends the intent: the same items later are a NEW sale, never a replay of an old reference.
+  useEffect(() => { if (!data.PRODUCT?.length) saleAttempts.reset() }, [data.PRODUCT?.length, saleAttempts])
   /**
    * Fija la propina voluntaria. Rechaza negativos y más de 2 decimales (el back exige lo mismo).
    * @param value monto en COP; 0 la elimina.
@@ -1373,7 +1401,7 @@ export const useSales = ({
   const roundingConsent = useCashRoundingConsent(roundingOfferKey, roundingSignature({
     total: plainCashCheckout.total, payId: data.payId, sessionId: cashControl.session?.id,
     pendingOrderId: activePendingOrderId, tableSessionId: values?.tableSessionId, lines: data.PRODUCT ?? []
-  }))
+  }), () => isCashOperationLocked() || loadingSale || loadingRegisterSale)
   // Solo efectivo real: si el medio resuelto no es efectivo, el redondeo no aplica aunque haya consentimiento.
   const roundDownActive = roundingApplies(roundingOffer !== null, paymentKind, roundingConsent.active)
   const baseCashCheckout = roundDownActive
@@ -1388,9 +1416,9 @@ export const useSales = ({
   useEffect(() => { setConfirmedPaymentKey('') }, [paymentConfirmKey])
   const cashProblem = cashManagementEnabled ? (!cashStorageReady ? 'Comprobando cobros pendientes…' : cashStorageIssue || (pendingCashReference ? `Verifica el cobro ${pendingCashReference} antes de continuar.` : '') || cashControl.blocking || (!cashControl.known ? 'Consultando la caja…' : '') || (cashControl.enabled && !deliveryCheckoutEnabled ? 'Activa el checkout de domicilios.' : '') || (cashControl.enabled ? sessionPaymentIssue || methodResolution.issue : '') || physicalIssue) : ''
   // PAY-5 (RT-04-01): sin referencia en tarjeta/transferencia no se puede confirmar ni enviar (antes fallaba al enviar).
-  const authorizationReferenceRequired = cashControl.enabled && REFERENCE_REQUIRED_KINDS.includes(configuredKind ?? '')
-  const referenceIssue = authorizationReferenceIssue({ required: authorizationReferenceRequired, reference: authorizationReference, total: baseCashCheckout.total })
-  const gate = paymentGate({enabled:cashControl.enabled,known:cashControl.known,locked:cashOperationLocked,issue:cashProblem,amountIssue:quotedCheckoutIssue,referenceIssue,baseReady:baseCashCheckout.canSubmit,baseMessage:baseCashCheckout.message,confirmed:confirmedPaymentKey===paymentConfirmKey,zero:baseCashCheckout.total===0})
+  // PAY-5: la referencia de autorización se ofrece en tarjeta/transferencia, pero es opcional (no bloquea el cobro).
+  const authorizationReferenceVisible = cashControl.enabled && AUTHORIZATION_REFERENCE_KINDS.includes(configuredKind ?? '')
+  const gate = paymentGate({enabled:cashControl.enabled,known:cashControl.known,locked:cashOperationLocked,issue:cashProblem,amountIssue:quotedCheckoutIssue,baseReady:baseCashCheckout.canSubmit,baseMessage:baseCashCheckout.message,confirmed:confirmedPaymentKey===paymentConfirmKey,zero:baseCashCheckout.total===0})
   const paymentConfirmationReady = gate.ready
   const paymentConfirmed = gate.confirmed
   const confirmationIssue = gate.message
@@ -1556,25 +1584,33 @@ export const useSales = ({
   }
   const handleSubmit = () => {
     // Double-submit guard: prevent a second mutation while one is already in-flight.
-    if (loadingSale || loadingRegisterSale || loadingControlledSale || isCashOperationLocked()) return
-    if (cashManagementEnabled && (!cashControl.known || cashProblem || (cashControl.enabled && !paymentConfirmed))) return sendNotification({title:'Verifica la caja',backgroundColor:'warning',description:cashProblem || confirmationIssue || 'Consulta la sesión de caja'})
-    if (deliveryCheckoutEnabled && (!deliveryCheckout.ready || !deliveryCheckout.input || !deliveryCheckout.totals)) return sendNotification({title:'Verifica el domicilio',backgroundColor:'warning',description:deliveryCheckout.blockingMessage})
+    const preflight = salePreflightBlock({
+      busy: loadingSale || loadingRegisterSale || loadingControlledSale || isCashOperationLocked(),
+      cashManaged: cashManagementEnabled,
+      cash: { known: cashControl.known, enabled: cashControl.enabled, problem: cashProblem, paymentConfirmed, confirmationIssue },
+      delivery: { enabled: deliveryCheckoutEnabled, ready: Boolean(deliveryCheckout.ready && deliveryCheckout.input && deliveryCheckout.totals), blockingMessage: deliveryCheckout.blockingMessage }
+    })
+    if (preflight === 'BUSY') return
+    if (preflight) return sendNotification(preflight)
     const liveTaxes = withCartTaxes(data.PRODUCT, taxProfile, taxCategories)
     const audit = auditCart(data, liveTaxes.products.map(p => p.tax))
     const liveTaxIssue = liveTaxes.issue || (taxProfileLoading && !taxProfile ? 'Consultando la configuración de impuestos…' : '')
-    if (liveTaxIssue) return sendNotification({title:'Verifica los impuestos',backgroundColor:'warning',description:liveTaxIssue})
-    const liveExact = deliveryCheckoutEnabled || liveTaxes.active ? exactMerchandise({ ...data, PRODUCT: liveTaxes.products }, audit) : null
+    // Con impuestos sin resolver no se calcula el carrito exacto (la compuerta corta antes de usarlo).
+    const liveExact = !liveTaxIssue && (deliveryCheckoutEnabled || liveTaxes.active) ? exactMerchandise({ ...data, PRODUCT: liveTaxes.products }, audit) : null
     // Impuesto excluido: se cobra encima de la mercancía (el back exige netTotal y pago con impuesto).
     const liveTaxAdded = exactTaxAddedMinor(liveExact?.totals)
     const withTaxAdded = (net: number) => liveTaxAdded > BigInt(0) ? moneyNumber(minor(net) + liveTaxAdded) : net
-    if (liveExact?.issue) return sendNotification({title:'Verifica el carrito',backgroundColor:'warning',description:liveExact.issue})
-    if (!audit.valid || discountPayloadIssue || legacyCartIssue || !auditPayloadSubtotal(finalArrayProduct, audit.net)) {
-      return sendNotification({ title: 'Verifica el cobro', backgroundColor: 'warning', description: legacyCartIssue || discountPayloadIssue || audit.issues[0] || 'El subtotal del carrito no coincide.' })
-    }
+    const payloadSubtotalMatches = auditPayloadSubtotal(finalArrayProduct, audit.net)
+    const cartBlock = saleCartBlock({
+      liveTaxIssue, exactIssue: liveExact?.issue, auditValid: audit.valid, auditIssue: audit.issues[0],
+      discountPayloadIssue, legacyCartIssue, payloadSubtotalMatches
+    })
+    if (cartBlock) return sendNotification(cartBlock)
 
+    let freshCheckout: CashCheckoutInfo | null = null
     if (automaticCashChange) {
       const currentIntegrity = auditCart(data, liveTaxes.products.map(p => p.tax))
-      const freshCheckout = calculateCashCheckout({
+      freshCheckout = calculateCashCheckout({
         kind: paymentKind,
         subtotal: withTaxAdded(currentIntegrity.net),
         delivery: checkoutDelivery,
@@ -1586,34 +1622,20 @@ export const useSales = ({
         blockingMessage: checkoutBlocking,
         payableMinor: roundDownActive ? roundingOffer.payableMinor : null
       })
-      if (quotedCheckoutIssue || !auditPayloadSubtotal(finalArrayProduct, currentIntegrity.net) ||
-          !freshCheckout.canSubmit || freshCheckout.subtotal !== cashCheckout.subtotal || freshCheckout.tip !== cashCheckout.tip ||
-          freshCheckout.total !== cashCheckout.total || freshCheckout.payable !== cashCheckout.payable ||
-          freshCheckout.change !== cashCheckout.change) {
-        return sendNotification({ title: 'Verifica el cobro', backgroundColor: 'warning',
-          description: freshCheckout.message || 'Los importes del carrito o de la venta cambiaron. Revisa antes de confirmar.' })
-      }
     }
-    if (automaticCashChange && !cashCheckout.canSubmit) {
-      return sendNotification({ title: 'Verifica el cobro', backgroundColor: 'warning', description: cashCheckout.message })
-    }
-    if (!automaticCashChange && hasUnresolvedChange(paymentKind, values?.change)) {
-      return sendNotification({
-        title: 'Método de pago pendiente',
-        backgroundColor: 'warning',
-        description: 'Espera a que cargue el método de pago antes de confirmar el cambio.'
-      })
-    }
-
-    if ((!automaticCashChange && paymentKind === 'cash' && errors?.change) || (!deliveryCheckoutEnabled && errors?.valueDelivery)) {
-      return sendNotification({
-        title: 'error',
-        backgroundColor: 'warning',
-        description: 'Completa los campos requeridos'
-      })
-    }
+    const checkoutBlock = saleCheckoutBlock({
+      automatic: automaticCashChange,
+      quotedIssue: quotedCheckoutIssue,
+      payloadSubtotalMatches,
+      checkout: cashCheckout,
+      fresh: freshCheckout,
+      unresolvedChange: !automaticCashChange && hasUnresolvedChange(paymentKind, values?.change),
+      manualCashChangeError: !automaticCashChange && paymentKind === 'cash' && Boolean(errors?.change),
+      deliveryValueError: !deliveryCheckoutEnabled && Boolean(errors?.valueDelivery)
+    })
+    if (checkoutBlock) return sendNotification(checkoutBlock)
     const {
-      code,
+      code: freshCode,
       success,
       error
     } = generateTicket({
@@ -1639,7 +1661,6 @@ export const useSales = ({
       })
     }
 
-    setCode(code)
     // convertInteger moved to outer scope above
     const {
       change,
@@ -1652,7 +1673,7 @@ export const useSales = ({
       cliId: null
     }
 
-    const shoppingCartRefCode = `REF-${RandomCode(36)}`
+    const freshCartRef = `REF-${RandomCode(36)}`
 
     // Snapshot del carrito en el momento del envío. Se usa en update() para
     // descontar el stock en caché; `data.PRODUCT` conserva cantidades y extras
@@ -1661,51 +1682,53 @@ export const useSales = ({
       ? [...data.PRODUCT]
       : []
 
-    const input = stripTypename(
-      finalArrayProduct.map((item) => ({
-        ...item,
-        dataOptional: filterSelectedOptionals(item.dataOptional).map((group: any) => toOptionalInput(group)),
-        // Solo los campos de ExtProductFoodInput: el catálogo trae reservedStock/availableStock
-        // y GraphQL rechaza la venta completa por campos de input desconocidos.
-        dataExtra: (item.dataExtra ?? []).map((extra: any) => toExtraInput(extra)),
-        shoppingCartRefCode
-      }))
-    )
     // The backend now supports the actual discount type; never convert AMOUNT to PERCENT.
     const discountType = discountPayloadType
     const submittedChange = automaticCashChange ? cashCheckout.change : paymentChangeForMutation(paymentKind, change, convertMoney)
     const submittedDelivery = automaticCashChange ? cashCheckout.delivery : convertMoney(valueDelivery)
-    if (!Number.isFinite(submittedChange) || !Number.isFinite(submittedDelivery)) {
+    const amountsIssue = saleAmountsIssue(submittedChange, submittedDelivery)
+    if (amountsIssue) {
       setLoadingSale(false)
-      return sendNotification({ title: 'Verifica el cobro', backgroundColor: 'warning', description: 'Importe de domicilio o vuelto inválido.' })
+      return sendNotification(amountsIssue)
     }
 
-    const submittedVariables = {
-        input,
-        id: values?.cliId,
-        pCodeRef: code,
-        tableId,
-        // Charging an open tab: the backend closes it in the same transaction as the sale.
-        ...(values?.tableSessionId ? {
-          tableSessionId: values.tableSessionId,
-          expectedTableSessionVersion: values.expectedTableSessionVersion ?? null
-        } : {}),
-        // Waitlist order being charged: the backend marks it COMPLETED in the sale transaction.
-        ...(activePendingOrderId ? { pendingSaleId: activePendingOrderId } : {}),
-        change: submittedChange,
-        valueDelivery: submittedDelivery,
-        // Propina voluntaria fuera de totalProductsPrice; el back cobra neto + domicilio + propina.
-        tip: automaticCashChange ? cashCheckout.tip : tip,
-        ...(deliveryCheckoutEnabled ? { delivery: deliveryCheckout.input, expectedCheckoutTotal: deliveryCheckout.totals?.checkoutTotal } : {}),
-        payId: data.payId,
-        pickUp: 1,
-        shoppingCartRefCode,
-        discount: {
-          type: discountType,
-          value: discountPayloadValue
-        },
-        totalProductsPrice: withTaxAdded(audit.net)
-    }
+    const variablesFor = (keys: SaleAttemptKeys) => buildSaleVariables({
+      input: stripTypename(
+        finalArrayProduct.map((item) => ({
+          ...item,
+          dataOptional: filterSelectedOptionals(item.dataOptional).map((group: any) => toOptionalInput(group)),
+          // Solo los campos de ExtProductFoodInput: el catálogo trae reservedStock/availableStock
+          // y GraphQL rechaza la venta completa por campos de input desconocidos.
+          dataExtra: (item.dataExtra ?? []).map((extra: any) => toExtraInput(extra)),
+          shoppingCartRefCode: keys.cartRef
+        }))
+      ),
+      cliId: values?.cliId,
+      code: keys.code,
+      tableId,
+      tableSessionId: values?.tableSessionId,
+      expectedTableSessionVersion: values?.expectedTableSessionVersion,
+      pendingOrderId: activePendingOrderId ?? null,
+      change: submittedChange,
+      delivery: submittedDelivery,
+      tip: automaticCashChange ? cashCheckout.tip : tip,
+      deliveryCheckout: deliveryCheckoutEnabled ? { input: deliveryCheckout.input, checkoutTotal: deliveryCheckout.totals?.checkoutTotal } : null,
+      payId: data.payId,
+      shoppingCartRefCode: keys.cartRef,
+      discountType,
+      discountValue: discountPayloadValue,
+      totalProductsPrice: withTaxAdded(audit.net)
+    })
+    const freshKeys: SaleAttemptKeys = { code: String(freshCode), cartRef: freshCartRef }
+    // F-01: with cash control the persisted payment marker already pins the reference.
+    // Without it, a retry of the SAME sale after a lost answer reuses its keys (backend dedup by pCodeRef).
+    const intentFingerprint = cashControl.enabled ? '' : saleIntentFingerprint(variablesFor(SALE_INTENT_PLACEHOLDER))
+    const { keys: saleKeys, reused } = cashControl.enabled
+      ? { keys: freshKeys, reused: false }
+      : saleAttempts.begin(intentFingerprint, freshKeys)
+    const code = saleKeys.code
+    setCode(code)
+    const submittedVariables = variablesFor(saleKeys)
     if (cashControl.enabled) {
       try {
         const marker = buildPaymentAttempt({reference:String(code),storeId:cashStore,actorId:cashControl.access?.actorId??'',sessionId:cashControl.session?.id??'',payId:String(data.payId??''),kind:configuredKind??'',total:cashCheckout.total,received:cashCheckout.received,change:cashCheckout.change,authorizationReference,pendingOrderId:activePendingOrderId??null,...(roundDownActive?{payable:cashCheckout.payable}:{})})
@@ -1741,8 +1764,12 @@ export const useSales = ({
         if (response) {
           const { data } = response
           const { registerSalesStore } = data ?? {}
-          const { success } = registerSalesStore ?? {}
+          const { success, message } = registerSalesStore ?? {}
           if (success) {
+            // F-01/H1: a replayed reference means the sale A already exists, so the success flow (its receipt) is
+            // correct; but no NEW sale was written, so the cashier must be told before charging anyone again.
+            const alreadyRegistered = alreadyRegisteredSaleNotice(message, code, saleAttempts.confirm(reused, message))
+            if (alreadyRegistered) sendNotification(alreadyRegistered)
             setPrint(false)
 
             // Complete a resumed order only after the backend confirms the sale.
@@ -1824,11 +1851,19 @@ export const useSales = ({
 
       // Preserve existing extras behavior and selected quantities, but discard
       // extras no longer in the catalogue. Keep the new catalogue entries too.
-      const savedExtras = original?.dataExtra ?? []
+      const savedExtras: ExtProductFoodsAll[] = original?.dataExtra ?? []
       const savedIds = new Set(savedExtras.map(extra => extra.exPid))
-      const catalogueIds = new Set(catalogueExtras.map(extra => extra.exPid))
+      const catalogueById = new Map(catalogueExtras.map(extra => [extra.exPid, extra]))
       const finalData = [
-        ...savedExtras.filter(extra => catalogueIds.has(extra.exPid)),
+        ...savedExtras.flatMap(extra => {
+          const current = catalogueById.get(extra.exPid)
+          return current ? [{
+            ...extra,
+            manageStock: current.manageStock,
+            stock: current.stock,
+            availableStock: current.availableStock
+          }] : []
+        }),
         ...catalogueExtras.filter(extra => !savedIds.has(extra.exPid))
       ]
       setDataExtra(finalData)
@@ -2208,8 +2243,7 @@ export const useSales = ({
     handleCashReceivedChange,
     authorizationReference: {
       value: authorizationReference,
-      required: authorizationReferenceRequired,
-      issue: referenceIssue,
+      visible: authorizationReferenceVisible,
       onChange: setAuthorizationReference
     },
     initialStateSales,
@@ -2339,6 +2373,7 @@ export const useSales = ({
     handleChangeFilterProduct,
     handleDecrementExtra,
     handleRemoveExtra,
+    handleSetExtraQuantity,
     setTotalProductPrice,
     setInputValue,
     getSortedProduct,
