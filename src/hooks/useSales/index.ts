@@ -3,8 +3,10 @@ import { canSelectMore, findSelectionError, ruleFromGroup } from '../../utils/op
 import { resolveFinancialMethod, paymentChoices, verifyCheckoutAmounts, paymentGate } from './helpers/checkout-readiness'
 import { resolveSessionPaymentMethods } from './helpers/session-payment-methods'
 import { exactMerchandise, exactTaxAddedMinor } from './helpers/exact-merchandise'
-import { withCartTaxes, type LineTaxCategory, type LineTaxProfile } from './helpers/line-tax.utils'
+import { cartFiscalStatus, taxContextIssue, withCartTaxes, type LineTaxCategory, type LineTaxProfile } from './helpers/line-tax.utils'
 import { useStoreTaxProfile, useTaxCategories } from '../useTaxes'
+import { onCatalogUnitsRemoved } from '../useInventoryAvailability/cache'
+import { planCatalogRemoval } from './helpers/catalog-removal.utils'
 import { useCashPOS, SALE_PAYMENT_EVIDENCE, useCashSessionPaymentPolicy } from '../useCashManagement'
 import { cashRoundingOffer, verifyPhysicalCheckout } from '../useCashManagement/checkout'
 import { REGISTER_SALE_WITH_CASH } from './cash-sale.mutation'
@@ -1008,6 +1010,8 @@ export const useSales = ({
    * Actualiza el reducer para evitar que el useEffect de persistencia
    * vuelva a guardar un producto que ya fue eliminado del backend.
    */
+  const latestDispatch = useRef(dispatch)
+  latestDispatch.current = dispatch
   useEffect(() => {
     if (typeof window === 'undefined') return
 
@@ -1017,7 +1021,9 @@ export const useSales = ({
 
       if (!pId) return
 
-      dispatch({
+      // `dispatch` más reciente: el del primer render evalúa el bloqueo del carrito con el
+      // estado inicial (caja aún sin cargar) y descartaría la acción.
+      latestDispatch.current({
         type: SalesActionTypes.REMOVE_PRODUCT_TO_CART,
         payload: {
           pId,
@@ -1038,6 +1044,31 @@ export const useSales = ({
       )
     }
   }, [])
+
+  // Catálogo eliminado mientras se vende (por otra sesión o por esta). La decisión (qué se
+  // quita y qué se avisa) vive en `planCatalogRemoval`.
+  // - Producto: se quita de la venta y se avisa. Con el carrito bloqueado (cobro en curso o
+  //   caja no lista) `dispatch` descartaría la acción: no se despacha y el aviso lo dice.
+  // - Complemento: la lista abierta se actualiza al instante; si ya estaba en una línea se
+  //   avisa al cajero (la línea no se altera sola: cambia el total y lo decide quien vende).
+  const removalContext = useRef({ cart: data.PRODUCT, openExtras: dataExtra, sendNotification, isCartLocked })
+  removalContext.current = { cart: data.PRODUCT, openExtras: dataExtra, sendNotification, isCartLocked }
+  useEffect(() => onCatalogUnitsRemoved((units) => {
+    const { cart, openExtras, sendNotification: notify, isCartLocked: cartLocked } = removalContext.current
+    const plan = planCatalogRemoval({ units, cart, openExtras, cartLocked: cartLocked() })
+
+    // Pasa por el mismo evento que usa la sesión que elimina.
+    if (typeof window !== 'undefined') {
+      for (const pId of plan.removePIds) {
+        window.dispatchEvent(new CustomEvent<{ pId: string | number }>(PRODUCT_DELETED_FROM_CART_EVENT, { detail: { pId } }))
+      }
+    }
+    if (plan.removeOpenExtraIds.length > 0) {
+      const removed = new Set(plan.removeOpenExtraIds)
+      setDataExtra(prev => prev.filter(extra => !removed.has(String(extra?.exPid))))
+    }
+    for (const notice of plan.notices) notify?.(notice)
+  }), [])
 
 
   const [activePendingOrderId, setActivePendingOrderId] = useState<string | null>(null)
@@ -1311,8 +1342,10 @@ export const useSales = ({
   // TAX-3: impuesto efectivo por línea con la misma regla del back (perfil de la tienda + producto).
   // Con taxEnabled=false el carrito y los montos quedan idénticos a hoy.
   // R9.08: el POS abierto relee perfil y catálogo fiscal al volver a la ventana, antes de cobrar.
-  const { profile: taxProfile, loading: taxProfileLoading } = useStoreTaxProfile({ refetchOnFocus: true })
-  const { categories: taxCategories } = useTaxCategories({ skip: !taxProfile?.taxEnabled, refetchOnFocus: true })
+  const { profile: taxProfile, loading: taxProfileLoading, error: taxProfileError } = useStoreTaxProfile({ refetchOnFocus: true })
+  const { categories: taxCategories, error: taxCategoriesError } = useTaxCategories({ skip: !taxProfile?.taxEnabled, refetchOnFocus: true })
+  // H9: consulta fiscal con error y sin dato en caché → bloquea el cobro (no es "tienda sin impuestos").
+  const taxQueryIssue = taxContextIssue({ profile: taxProfile, profileLoading: taxProfileLoading, profileError: taxProfileError, categoriesCount: taxCategories.length, categoriesError: taxCategoriesError })
   taxContextRef.current = { profile: taxProfile, categories: taxCategories }
   const cartTaxes = useMemo(() => withCartTaxes(data.PRODUCT, taxProfile, taxCategories), [data.PRODUCT, taxProfile, taxCategories])
   // H7: tras `pricing.mismatch` se desaloja el catálogo (mismo patrón que tras una venta), se refrescan
@@ -1342,7 +1375,7 @@ export const useSales = ({
   const cartLineTaxes = useMemo(() => cartTaxes.products.map(p => p.tax), [cartTaxes.products])
   const discountableSubtotal = useMemo(() => getDiscountableSubtotal(data, cartLineTaxes), [data.PRODUCT, cartLineTaxes])
   const cartIntegrity = useMemo(() => auditCart(data, cartLineTaxes), [data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, cartLineTaxes])
-  const taxIssue = cartTaxes.issue || (taxProfileLoading && !taxProfile && data.PRODUCT?.length ? 'Consultando la configuración de impuestos…' : '')
+  const taxIssue = (data.PRODUCT?.length ? taxQueryIssue : '') || cartTaxes.issue
   const exactEnabled = deliveryCheckoutEnabled || cartTaxes.active
   const exactCart = useMemo(() => exactEnabled ? exactMerchandise({ ...data, PRODUCT: cartTaxes.products }, cartIntegrity) : {totals:null,issue:''}, [exactEnabled, cartTaxes.products, data.discountType, data.discountAmount, data.discountPercent, cartIntegrity])
   const totalProductsPrice = useMemo(() => automaticCashChange
@@ -1594,7 +1627,7 @@ export const useSales = ({
     if (preflight) return sendNotification(preflight)
     const liveTaxes = withCartTaxes(data.PRODUCT, taxProfile, taxCategories)
     const audit = auditCart(data, liveTaxes.products.map(p => p.tax))
-    const liveTaxIssue = liveTaxes.issue || (taxProfileLoading && !taxProfile ? 'Consultando la configuración de impuestos…' : '')
+    const liveTaxIssue = taxQueryIssue || liveTaxes.issue
     // Con impuestos sin resolver no se calcula el carrito exacto (la compuerta corta antes de usarlo).
     const liveExact = !liveTaxIssue && (deliveryCheckoutEnabled || liveTaxes.active) ? exactMerchandise({ ...data, PRODUCT: liveTaxes.products }, audit) : null
     // Impuesto excluido: se cobra encima de la mercancía (el back exige netTotal y pago con impuesto).
@@ -2209,6 +2242,8 @@ export const useSales = ({
     totalProductPrice: automaticCashChange || cartTaxes.active ? totalProductsPrice : totalProductPrice,
     // TAX-3.4: carrito con el impuesto por línea y totales del motor (desglose del checkout).
     taxedCart: cartTaxes.products,
+    // Estado fiscal de la tienda para avisos del POS (no interviene en ningún cálculo).
+    taxStatus: cartFiscalStatus(taxProfile),
     cartTaxTotals: cartTaxes.active && exactCart.totals?.taxSummary ? { taxIncluded: exactCart.totals.taxIncluded ?? 0, taxAdded: exactCart.totals.taxAdded ?? 0, taxSummary: exactCart.totals.taxSummary, ...(exactCart.totals.taxBorneByMerchant ? { taxBorneByMerchant: exactCart.totals.taxBorneByMerchant } : {}) } : null,
     saveDataState,
     product,

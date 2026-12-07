@@ -66,6 +66,12 @@ export interface SaleCancellationCharges {
   merchandiseMinor: CancellationMinor | null
   tipMinor: CancellationMinor | null
   deliveryMinor: CancellationMinor | null
+  /** Modalidad de domicilio de la venta; null sin snapshot. */
+  deliveryMode?: string | null
+  /** Domicilio que el cliente pagó directo al proveedor (fuera del cobro). */
+  externalDeliveryMinor?: CancellationMinor | null
+  /** Parte del domicilio cobrado que pertenece a un proveedor. */
+  thirdPartyDeliveryMinor?: CancellationMinor | null
   unexplainedMinor: CancellationMinor | null
 }
 export type SaleCancellationBlockerCode =
@@ -76,6 +82,10 @@ export interface SaleCancellationBlocker {
   amountMinor: CancellationMinor | null
 }
 export interface SaleCancellationView {
+  /** Impuesto contenido en lo que aún se puede devolver, por tarifa. */
+  remainingTaxes?: Array<{ taxCode: string; rate: string; baseMinor: string; taxMinor: string }> | null
+  /** Impuesto de las devoluciones ya confirmadas, por tarifa. */
+  confirmedTaxes?: Array<{ taxCode: string; rate: string; baseMinor: string; taxMinor: string }> | null
   operationId: string | null
   operationPhase: CancellationOperationPhase | null
   fiscalStatus: CancellationFiscalStatus | null

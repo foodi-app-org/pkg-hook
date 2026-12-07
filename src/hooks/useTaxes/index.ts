@@ -18,6 +18,10 @@ export interface TaxCategory {
   deductible: boolean
   rate?: number | null
   amountPerUnit?: number | null
+  /** C6: EXPIRED | EXPIRING | STALE | RENEWAL_DUE; null = tarifa al día. */
+  alert?: string | null
+  /** Fecha civil YYYY-MM-DD del fin de vigencia o de certificación que origina el aviso. */
+  alertUntil?: string | null
 }
 
 export interface StoreTaxProfile {
@@ -35,6 +39,8 @@ export interface StoreTaxProfile {
   regime?: string | null
   /** C1: responsable de IVA efectivo (declarado en el perfil legal o derivado del régimen). */
   vatResponsible?: boolean | null
+  /** C3: productor de bienes exentos declarado (null = sin declarar). */
+  exemptProducer?: boolean | null
   defaultTaxCode?: string | null
   pricesIncludeTax?: boolean | null
   deliveryTaxable: boolean

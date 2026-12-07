@@ -41,7 +41,12 @@ export interface RefundPreviewLine {
   remainingMinor: string
   restockBlockedReason: RefundRestockBlockReason | null
 }
+/** Base e impuesto de un importe devuelto, por código y tarifa; vacío en ventas sin snapshot fiscal. */
+export interface RefundTaxPortion { taxCode: string; rate: string; baseMinor: string; taxMinor: string }
 export interface RefundPreview {
+  /** Impuesto contenido en lo que aún se puede devolver, por tarifa. */
+  remainingTaxes?: RefundTaxPortion[]
+
   saleReference: string; saleId: string; paymentKind: string
   merchandiseNetMinor: string; refundableMerchandiseMinor: string; lines: RefundPreviewLine[]
   /** Amount (minor units) still refundable now; `refundableMerchandiseMinor` is the original base. */
@@ -60,7 +65,8 @@ export interface SaleRefundView {
   confirmedBy: string | null; confirmedAt: string | null; paymentId: string | null
   externalReference: string | null; cancelReason: string | null; cancelledBy: string | null
   cancelledAt: string | null
-  items: { id: string; shoppingCartId: string; quantity: number; amountMinor: string; disposition: RefundDisposition }[]
+  /** `tax*`: reparto fiscal de la línea devuelta (null en ventas sin desglose fiscal). */
+  items: { id: string; shoppingCartId: string; quantity: number; amountMinor: string; disposition: RefundDisposition; taxCode?: string | null; taxRate?: string | null; taxBaseMinor?: string | null; taxAmountMinor?: string | null }[]
 }
 
 export const REFUND_FIELDS = gql`
@@ -68,13 +74,14 @@ export const REFUND_FIELDS = gql`
     id saleId saleReference originalPaymentId cashSessionId status scope amountMinor reason
     requestedBy requestedByName requestedByEmployeeId requestedAt confirmedBy confirmedByName confirmedByEmployeeId confirmedAt paymentId externalReference
     cancelReason cancelledBy cancelledAt
-    items { id shoppingCartId quantity amountMinor disposition }
+    items { id shoppingCartId quantity amountMinor disposition taxCode taxRate taxBaseMinor taxAmountMinor }
   }
 `
 export const GET_REFUND_PREVIEW = gql`
   query GetSaleRefundPreview($saleReference: String!) {
     getSaleRefundPreview(saleReference: $saleReference) {
       saleReference saleId paymentKind merchandiseNetMinor refundableMerchandiseMinor remainingRefundableMinor pendingRefundId
+      remainingTaxes { taxCode rate baseMinor taxMinor }
       lines {
         shoppingCartId productName soldQuantity alreadyReservedQuantity remainingQuantity allocatedMinor
         returnedQuantity pendingQuantity blockedReason remainingMinor restockBlockedReason
@@ -83,11 +90,19 @@ export const GET_REFUND_PREVIEW = gql`
   }
 `
 /** Efectivo exacto que entregaría la devolución (misma lógica que requestSaleRefund). */
-export interface RefundCashQuote { amountMinor: string; cashMinor: string; roundingMinor: string; representable: boolean }
+export interface RefundCashQuote { amountMinor: string; cashMinor: string; roundingMinor: string; representable: boolean; taxes?: RefundTaxPortion[] }
+/** Lo que devolvería una selección en cualquier medio de pago: importe comercial y su base/impuesto. */
+export interface RefundQuote { amountMinor: string; taxes: RefundTaxPortion[] }
+export type RefundQuoteInput = Pick<RequestRefundInput, 'saleReference' | 'scope' | 'defaultDisposition' | 'items'>
+export const QUOTE_SALE_REFUND = gql`
+  query QuoteSaleRefund($input: SaleRefundQuoteInput!) {
+    quoteSaleRefund(input: $input) { amountMinor taxes { taxCode rate baseMinor taxMinor } }
+  }
+`
 export type RefundCashQuoteInput = Pick<RequestRefundInput, 'saleReference' | 'scope' | 'defaultDisposition' | 'items'> & { cashSessionId: string }
 export const QUOTE_SALE_REFUND_CASH = gql`
   query QuoteSaleRefundCash($input: SaleRefundCashQuoteInput!) {
-    quoteSaleRefundCash(input: $input) { amountMinor cashMinor roundingMinor representable }
+    quoteSaleRefundCash(input: $input) { amountMinor cashMinor roundingMinor representable taxes { taxCode rate baseMinor taxMinor } }
   }
 `
 export type RefundCashIneligibleReason = 'NOT_OWNER' | 'NOT_OPEN' | 'INSUFFICIENT' | 'NOT_REPRESENTABLE'
@@ -225,6 +240,13 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
     busy: requestState.loading || confirmState.loading || cancelState.loading,
     error: preview.error ?? history.error,
     refresh,
+    quote: async (input: RefundQuoteInput): Promise<RefundQuote> => {
+      const response = await client.query<{ quoteSaleRefund: RefundQuote }, { input: RefundQuoteInput }>({
+        query: QUOTE_SALE_REFUND, variables: { input }, fetchPolicy: 'no-cache'
+      })
+      if (!response.data?.quoteSaleRefund) throw new Error('No se pudo calcular la devolución')
+      return response.data.quoteSaleRefund
+    },
     /**
      * Cotiza sin registrar nada; siempre desde el servidor (nunca caché).
      * @param input - Venta, alcance, líneas y caja.
@@ -293,6 +315,8 @@ export interface RefundAccounting {
   saleId:string; saleReference:string; originalGrossMinor:string|null
   originalMerchandiseMinor:string; confirmedRefundMinor:string; pendingRefundMinor:string
   cancelledRefundMinor:string; effectiveMerchandiseMinor:string
+  /** Base e impuesto de lo ya devuelto (confirmado), por tarifa. */
+  confirmedTaxes?:RefundTaxPortion[]
   confirmedRefundCount:number; pendingRefundCount:number; cancelledRefundCount:number
   verified:boolean; issues:string[]; stockIssues:string[]; kardexVerified:boolean;
   kardexAudits:{refundId:string;verified:boolean;issues:string[]}[]; lines:RefundAccountingLine[]
@@ -302,6 +326,7 @@ export const GET_SALE_REFUND_ACCOUNTING = gql`
     getSaleRefundAccounting(saleReference:$saleReference) {
       saleId saleReference originalGrossMinor originalMerchandiseMinor confirmedRefundMinor
       pendingRefundMinor cancelledRefundMinor effectiveMerchandiseMinor
+      confirmedTaxes { taxCode rate baseMinor taxMinor }
       confirmedRefundCount pendingRefundCount cancelledRefundCount verified issues stockIssues kardexVerified
       kardexAudits { refundId verified issues }
       lines { shoppingCartId soldProductId catalogProductId productName soldQuantity returnedQuantity reservedQuantity remainingQuantity }

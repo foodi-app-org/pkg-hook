@@ -205,6 +205,7 @@ export const GET_ONE_SALE = gql`
         taxEngineVersion
         taxIncludedTotal
         taxAddedTotal
+        taxDeliveryTotal
         taxSummary { taxCode taxKind rate base tax lineCount }
 
         createdAt

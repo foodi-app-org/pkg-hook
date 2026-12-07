@@ -10,10 +10,14 @@ import {
 
 
 import { useDeleteExtraProductFoods } from '../useDeleteExtraProductFoods'
+import { notifyCatalogUnitsRemoved } from '../useInventoryAvailability/cache'
 import { useUpdateMultipleExtProduct } from '../useUpdateMultipleExtProduct'
 
 import {
   findNumbersExceedingRange,
+  hasInvalidExtraNameLength,
+  EXTRA_NAME_MIN_LENGTH,
+  EXTRA_NAME_MAX_LENGTH,
   markEmptyRequiredFields,
   transformData,
   updateErrorFieldByIndex
@@ -285,21 +289,6 @@ export const useDessertWithPrice = ({
     })
   }
 
-  /**
-   * Drops the deleted extra from the persisted `ExtProductFoodsAll` cache field
-   * by exPid, so other views that read the query stay in sync.
-   * @param dataOld
-   * @param exPid
-   */
-  function removeFromCacheByExPid(dataOld: any[], exPid: string | number) {
-    if (!Array.isArray(dataOld)) return dataOld
-
-    return dataOld.filter((item: any) => {
-      const ref = item?.exPid ?? item?.__ref
-      return ref !== exPid && item?.exPid !== exPid
-    })
-  }
-
   const handleRemove = async (i: number, exPid?: string): Promise<void> => {
     // Lines without an exPid only exist on the client, so remove them locally.
     if (!exPid) {
@@ -317,14 +306,11 @@ export const useDessertWithPrice = ({
           state: 1,
           id: exPid
         },
-        update: (cache: any) => {
-          // Keep the shared query cache in sync. This only runs if the field
-          // exists, so it is a best-effort sync, not the source of truth.
-          cache.modify({
-            fields: {
-              ExtProductFoodsAll: (dataOld: any[] = []) => removeFromCacheByExPid(dataOld, exPid)
-            }
-          })
+        update: (cache: any, result: any) => {
+          // Solo si el backend confirmó el borrado. Se elimina la entidad: toda lista que la
+          // referenciaba (edición, punto de venta) deja de mostrarla sin esperar un refetch.
+          if (!result?.data?.deleteExtraProduct?.success) return
+          notifyCatalogUnitsRemoved(cache, [{ unitType: 'EXTRA', unitId: String(exPid) }])
         }
       })
 
@@ -481,6 +467,17 @@ export const useDessertWithPrice = ({
     try {
       // Marca como requeridas las líneas con nombre o precio vacío y avisa.
       const invalidIndexes = markEmptyRequiredFields(setLine)
+      // Se evalúa sobre el estado actual: no depende de cuándo React ejecute el updater.
+      if (hasInvalidExtraNameLength(LineItems?.Lines)) {
+        const description = `El nombre de cada complemento debe tener entre ${EXTRA_NAME_MIN_LENGTH} y ${EXTRA_NAME_MAX_LENGTH} caracteres.`
+        sendNotification({
+          title: 'Nombre inválido',
+          description,
+          backgroundColor: 'warning'
+        })
+        setAlertBox?.({ message: description, type: AlertBoxType.WARNING })
+        return Promise.resolve()
+      }
       if (invalidIndexes.length > 0) {
         sendNotification({
           title: 'Campos obligatorios',

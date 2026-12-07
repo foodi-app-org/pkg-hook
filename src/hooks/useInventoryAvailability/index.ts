@@ -1,11 +1,11 @@
 import { gql, useApolloClient } from '@apollo/client'
 import { useEffect, useRef, useState } from 'react'
 
-import { GET_ALL_PRODUCT_STORE } from '../useProductsFood/queriesStore'
+import { GET_ALL_EXTRA_PRODUCT, GET_ALL_PRODUCT_STORE, GET_ONE_PRODUCTS_FOOD } from '../useProductsFood/queriesStore'
 
-import { applyAvailability, type UnitAvailability } from './cache'
+import { applyAvailability, notifyCatalogUnitsRemoved, type UnitAvailability } from './cache'
 
-export { applyAvailability, type UnitAvailability } from './cache'
+export { applyAvailability, notifyCatalogUnitsRemoved, onCatalogUnitsRemoved, type RemovedUnit, removeUnits, type UnitAvailability } from './cache'
 
 export const INVENTORY_AVAILABILITY = gql`
   subscription inventoryAvailability($storeId: String!) {
@@ -41,6 +41,8 @@ export const isPermanentSocketError = (error: unknown): boolean =>
  * Realtime inventory availability of the store. Mount ONCE (e.g. in the layout):
  * a single socket subscription keeps every catalog card in the cache current.
  * - CHANGE: patches only the affected units (stale/duplicate versions ignored).
+ * - UPDATED: catalog data other than stock changed (e.g. a cover image): refetches the active catalog queries.
+ * - REMOVED: drops the deleted units from the cache and tells `onCatalogUnitsRemoved` listeners.
  * - READY (every (re)connection): refreshes the active catalog query once.
  * - The stream reconnects with backoff when it ends (rotated credentials, restarts).
  * @param root0 - Options.
@@ -77,6 +79,17 @@ export const useInventoryAvailability = ({ storeId, skip = false }: { storeId?: 
         return
       }
       if (event.version < floor.current) return
+      if (event.kind === 'UPDATED') {
+        // Datos del catálogo distintos del stock (p. ej. la portada de un producto o de un
+        // complemento): se refrescan las consultas activas del catálogo y del detalle del producto.
+        void client.refetchQueries({ include: [GET_ALL_PRODUCT_STORE, GET_ALL_EXTRA_PRODUCT, GET_ONE_PRODUCTS_FOOD] })
+        return
+      }
+      if (event.kind === 'REMOVED') {
+        // Deleted from the catalog (possibly by another session): gone from every view at once.
+        notifyCatalogUnitsRemoved(client.cache, event.units)
+        return
+      }
       applyAvailability(client.cache, event.units, event.version, versions.current)
     }
     const connect = (): void => {

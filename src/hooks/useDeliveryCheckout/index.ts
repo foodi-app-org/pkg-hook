@@ -1,7 +1,9 @@
 import { useApolloClient, useLazyQuery } from '@apollo/client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { blankDraft, checkoutTotals, draftFor, makeInput, numberMoney } from './money'
+import { subscribeDeliveryCatalog } from '../useDeliveryManagement/catalog-events'
+import { catalogChanged } from './catalog-sync'
 import { GET_DELIVERY_METHODS, QUOTE_SALE_DELIVERY, GET_SALE_DELIVERY } from './queries'
 
 import type { DeliveryDraft, DeliveryInput, DeliveryMethod, DeliveryQuote, DeliveryTotals } from './types'
@@ -14,10 +16,34 @@ export function useDeliveryMethods(storeId: string, enabled=true) {
   const client=useApolloClient(); const [version,setVersion]=useState(0)
   const key=JSON.stringify([storeId,version,enabled])
   const [result,setResult]=useState<{key:string;methods:DeliveryMethod[];error:string}>({key:'',methods:[],error:''})
-  useEffect(()=>{ if(!enabled||!storeId)return; let live=true
+  // Latest committed values for the silent refresh (it runs outside render).
+  const latest=useRef({key,version,result,storeId,enabled}); latest.current={key,version,result,storeId,enabled}
+  useEffect(()=>{ if(!enabled||!storeId)return
+    // A silent refresh already stored this key's catalog.
+    if(latest.current.result.key===key)return
+    let live=true
     client.query<{getDeliveryMethods:DeliveryMethod[]}>({query:GET_DELIVERY_METHODS,fetchPolicy:'no-cache',context:{queryDeduplication:false}}).then(r=>{if(live)setResult({key,methods:r.data.getDeliveryMethods.filter(m=>m.active),error:''})}).catch(e=>{if(live)setResult({key,methods:[],error:errorText(e)})})
     return()=>{live=false}
   },[client,key,enabled,storeId])
+  /**
+   * Catalog changed elsewhere (configuration screen, another tab, window focus): re-read it from the server (never a
+   * tenant-shared cache) and only when something differs bump the key, so the quote is requested again with the new
+   * revision and a deactivated method disappears. An unchanged catalog does not disturb the checkout.
+   */
+  const syncCatalog=useCallback(()=>{
+    const { storeId: sid, enabled: on } = latest.current
+    if(!on||!sid)return
+    client.query<{getDeliveryMethods:DeliveryMethod[]}>({query:GET_DELIVERY_METHODS,fetchPolicy:'no-cache',context:{queryDeduplication:false}}).then(r=>{
+      const cur=latest.current
+      if(cur.storeId!==sid||!cur.enabled||cur.result.key!==cur.key)return
+      const methods=r.data.getDeliveryMethods.filter(m=>m.active)
+      if(!catalogChanged(cur.result.methods,methods))return
+      const next=cur.version+1
+      setVersion(next)
+      setResult({key:JSON.stringify([sid,next,cur.enabled]),methods,error:''})
+    }).catch(()=>{ /* The next event or focus retries; the checkout keeps its last confirmed catalog. */ })
+  },[client])
+  useEffect(()=>subscribeDeliveryCatalog(storeId,syncCatalog),[storeId,syncCatalog])
   return {methods:result.key===key?result.methods:[],loading:enabled&&Boolean(storeId)&&result.key!==key,error:result.key===key?result.error:'',refresh:()=>setVersion(n=>n+1),catalogKey:key}
 }
 

@@ -12,8 +12,10 @@ export const SALE_CANCELLATION_FIELDS = gql`
     verified kardexVerified cashVerified providerVerified issues
     charges {
       paymentKind confirmedCollections pendingCollections appliedMinor settledMinor
-      roundingMinor merchandiseMinor tipMinor deliveryMinor unexplainedMinor
+      roundingMinor merchandiseMinor tipMinor deliveryMinor deliveryMode externalDeliveryMinor thirdPartyDeliveryMinor unexplainedMinor
     }
+    remainingTaxes { taxCode rate baseMinor taxMinor }
+    confirmedTaxes { taxCode rate baseMinor taxMinor }
     blockers { code amountMinor }
     latestCancellationRefund { ...RefundFields }
     lines {

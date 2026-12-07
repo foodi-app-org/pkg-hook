@@ -11,6 +11,8 @@ export const GET_TAX_CATEGORIES = gql`
       deductible
       rate
       amountPerUnit
+      alert
+      alertUntil
     }
   }
 `
@@ -26,6 +28,7 @@ export const GET_STORE_TAX_PROFILE = gql`
       regime
       regimeSource
       vatResponsible
+      exemptProducer
       defaultTaxCode
       pricesIncludeTax
       deliveryTaxable

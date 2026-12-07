@@ -4,16 +4,18 @@ import * as Q from './queries'
 import type {CashContext,CashRegister,CashSession,FinancialMethod} from './types'
 import {createCashStore,retainEqual} from './cash-realtime.store'
 import {useCashRealtime} from './useCashRealtime'
+import {ownShiftRegisterToAdopt} from './register-adoption'
 import {POS_SESSION,type CashSignal,type CashTopic} from './subscriptions'
 export type CashPOSSession=Pick<CashSession,'id'|'registerId'|'status'|'openedBy'|'businessDate'|'roundingUnitMinor'|'roundingRule'>
 const EMPTY_REGISTERS:CashRegister[]=[];const EMPTY_METHODS:FinancialMethod[]=[]
 type Snapshot={access?:CashContext;registerId:string;registers:CashRegister[];methods:FinancialMethod[];session:CashPOSSession|null;known:boolean;connection:'connecting'|'live'|'offline';error?:Error}
 const initial=():Snapshot=>({registerId:'',registers:EMPTY_REGISTERS,methods:EMPTY_METHODS,session:null,known:false,connection:'connecting'})
+const rememberRegister=(storeId:string,actorId:string,id:string):void=>{try{window.sessionStorage.setItem(`venty:cash-register:${storeId}:${actorId}`,id)}catch{/* storage unavailable: the selection stays in memory */}}
 export function useCashPOS(storeId:string,enabled=true,_poll=false){
  const client=useApolloClient()
  const store=useMemo(()=>createCashStore(initial()),[client,storeId,enabled])
  const state=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getSnapshot)
- const control=useMemo(()=>({alive:false,connected:false,revision:0,busy:false,dirty:new Set<CashTopic>(),full:false,selected:'',actorId:'',waiters:[] as Array<()=>void>}),[store])
+ const control=useMemo(()=>({alive:false,connected:false,revision:0,busy:false,dirty:new Set<CashTopic>(),full:false,selected:'',manual:false,actorId:'',waiters:[] as Array<()=>void>}),[store])
  const scope=useRef(store);scope.current=store
  const valid=()=>control.alive&&scope.current===store
  const query=useCallback(async<T,>(document:any,variables?:Record<string,unknown>)=>{
@@ -24,7 +26,7 @@ export function useCashPOS(storeId:string,enabled=true,_poll=false){
   if(control.busy||!control.alive||!control.connected)return
   control.busy=true
   try{while(control.alive&&control.connected&&(control.full||control.dirty.size)){
-   const full=control.full,topics=new Set(control.dirty),rev=control.revision,registerId=control.selected;control.full=false;control.dirty.clear()
+   const full=control.full,topics=new Set(control.dirty),rev=control.revision;let registerId=control.selected;control.full=false;control.dirty.clear()
    const previous=store.getSnapshot()
    try{
     const access=full||!previous.access?(await query<{cashManagementContext:CashContext}>(Q.CASH_CONTEXT)).cashManagementContext:previous.access
@@ -32,12 +34,17 @@ export function useCashPOS(storeId:string,enabled=true,_poll=false){
     const readable=access.enabled&&access.canRead
     const catalog=readable&&(full||topics.has('CATALOG'))
     const readAvailability=readable&&(catalog||topics.has('SESSION'))
-    const readSession=readable&&Boolean(registerId)&&(full||topics.has('SESSION')||topics.has('CATALOG'))
-    const [registers,methods,session]=await Promise.all([
+    const [registers,methods]=await Promise.all([
      !readable?EMPTY_REGISTERS:readAvailability?query<{getCashRegisters:CashRegister[]}>(Q.CASH_REGISTERS).then(x=>x.getCashRegisters??EMPTY_REGISTERS):previous.registers,
-     !readable?EMPTY_METHODS:catalog?query<{getFinancialPaymentMethods:FinancialMethod[]}>(Q.FINANCIAL_PAYMENT_METHODS).then(x=>x.getFinancialPaymentMethods??EMPTY_METHODS):previous.methods,
-     !readable||!registerId?null:readSession?query<{getCurrentCashSession:CashPOSSession|null}>(POS_SESSION,{registerId}).then(x=>x.getCurrentCashSession):previous.session
+     !readable?EMPTY_METHODS:catalog?query<{getFinancialPaymentMethods:FinancialMethod[]}>(Q.FINANCIAL_PAYMENT_METHODS).then(x=>x.getFinancialPaymentMethods??EMPTY_METHODS):previous.methods
     ])
+    if(!control.alive||scope.current!==store||!control.connected||rev!==control.revision)continue
+    // The operator's own shift may have been opened elsewhere (cash page, another window): follow it
+    // unless a register was picked by hand here. The server decides OWN_SHIFT (session opened by this actor).
+    const ownId=ownShiftRegisterToAdopt(registers,registerId,control.manual),adopted=ownId!==null
+    if(ownId!==null){registerId=ownId;control.selected=ownId;rememberRegister(storeId,control.actorId,ownId)}
+    const readSession=readable&&Boolean(registerId)&&(adopted||full||topics.has('SESSION')||topics.has('CATALOG'))
+    const session=!readable||!registerId?null:readSession?(await query<{getCurrentCashSession:CashPOSSession|null}>(POS_SESSION,{registerId})).getCurrentCashSession:previous.session
     if(!control.alive||scope.current!==store||!control.connected||rev!==control.revision)continue
     if(session&&session.registerId!==registerId)throw new Error('Sesión de caja inválida')
     store.set({access:retainEqual(previous.access,access),registerId,registers:retainEqual(previous.registers,registers),methods:retainEqual(previous.methods,methods),session:retainEqual(previous.session,session),known:true,connection:'live'})
@@ -50,7 +57,7 @@ export function useCashPOS(storeId:string,enabled=true,_poll=false){
   if(!valid())return
   if(event.kind==='READY'){
    if(control.actorId!==event.actorId){
-    control.selected=''
+    control.selected='';control.manual=false
     try{control.selected=window.sessionStorage.getItem(`venty:cash-register:${storeId}:${event.actorId}`)??''}catch{}
    }
    control.connected=true;control.actorId=event.actorId;++control.revision;control.full=true;store.set({...initial(),registerId:control.selected});void run();return}
@@ -72,7 +79,7 @@ export function useCashPOS(storeId:string,enabled=true,_poll=false){
   }
  }
  useCashRealtime(storeId,enabled&&Boolean(storeId),onSignal,error=>{if(!valid())return;control.connected=false;++control.revision;control.full=false;control.dirty.clear();store.set({...initial(),registerId:control.selected,connection:'offline',error})})
- const selectRegister=useCallback((id:string)=>{if(scope.current!==store||!control.alive||id===control.selected)return;control.selected=id;++control.revision;try{window.sessionStorage.setItem(`venty:cash-register:${storeId}:${control.actorId}`,id)}catch{};store.set({...store.getSnapshot(),registerId:id,session:null,known:false});control.full=true;void run()},[control,store,storeId,run])
+ const selectRegister=useCallback((id:string)=>{if(scope.current!==store||!control.alive||id===control.selected)return;control.selected=id;control.manual=true;++control.revision;try{window.sessionStorage.setItem(`venty:cash-register:${storeId}:${control.actorId}`,id)}catch{};store.set({...store.getSnapshot(),registerId:id,session:null,known:false});control.full=true;void run()},[control,store,storeId,run])
  const access=state.access,active=enabled&&access?.enabled===true,known=enabled?state.known:false,registerId=state.registerId,current=state.session
  const blocking=!enabled?'':state.error?`No se pudo sincronizar caja: ${state.error.message}`:!known?'Consultando la sesión de caja…':!active?'':!access?.canRead||!access.canCollect?'No tienes permiso de cobro.':!registerId?'Selecciona una caja.':!state.registers.some(r=>r.id===registerId&&r.active)?'Selecciona una caja activa.':!current||current.registerId!==registerId?'Abre un turno en la caja seleccionada.':current.openedBy!==access.actorId?'Esta caja física está ocupada por otro operador. Selecciona una caja libre o tu propio turno.':current.status!=='OPEN'?'Tu turno ya no admite cobros. Completa el cierre para abrir otro.':''
  return useMemo(()=>({enabled:active,known,access,registerId,selectRegister,registers:state.registers,session:current,methods:state.methods,blocking,refresh,client,error:state.error,connection:state.connection}),[active,known,access,registerId,selectRegister,state.registers,current,state.methods,blocking,refresh,client,state.error,state.connection])

@@ -88,6 +88,39 @@ export const hasEmptyRequiredFields = (item: ExtraItem): boolean => {
   return nameEmpty || priceEmpty
 }
 
+/** Límites del nombre; deben coincidir con el validador Joi del backend (product-extra.validator). */
+export const EXTRA_NAME_MIN_LENGTH = 2
+export const EXTRA_NAME_MAX_LENGTH = 255
+
+/**
+ * Valida la longitud del nombre de un complemento no vacío.
+ *
+ * @param name - Nombre del complemento.
+ * @returns El mensaje de error, o `null` cuando la longitud es válida o está vacío.
+ */
+export const getExtraNameLengthError = (name: unknown): string | null => {
+  const raw = String(name ?? '')
+  const trimmed = raw.trim()
+  if (trimmed === '') return null
+  if (trimmed.length < EXTRA_NAME_MIN_LENGTH) {
+    return `El nombre debe tener al menos ${EXTRA_NAME_MIN_LENGTH} caracteres`
+  }
+  if (raw.length > EXTRA_NAME_MAX_LENGTH) {
+    return `El nombre no puede superar ${EXTRA_NAME_MAX_LENGTH} caracteres`
+  }
+  return null
+}
+
+/**
+ * Indica si alguna línea por crear (sin `exPid`) tiene un nombre de longitud inválida.
+ *
+ * @param lines - Líneas de complementos.
+ * @returns `true` cuando al menos una línea nueva incumple la longitud.
+ */
+export const hasInvalidExtraNameLength = (lines: ExtraItem[] = []): boolean => {
+  return lines.some(line => !line?.exPid && getExtraNameLengthError(line?.extraName) !== null)
+}
+
 /**
  * Marca cada línea con los campos vacíos como requerida (`error`) y guarda el
  * detalle por campo (`errorName` / `errorPrice`) para que la UI resalte el
@@ -125,6 +158,23 @@ export const markEmptyRequiredFields = (
             errorName: nameEmpty,
             errorPrice: priceEmpty,
             messageError: 'Este campo es obligatorio'
+          }
+        }
+
+        // Solo las líneas nuevas se envían al backend, que aplica el mismo límite.
+        const nameLengthError = line?.exPid
+          ? null
+          : getExtraNameLengthError(line?.extraName)
+
+        if (nameLengthError !== null) {
+          invalidIndexes.push(index)
+
+          return {
+            ...line,
+            error: true,
+            errorName: true,
+            errorPrice: false,
+            messageError: nameLengthError
           }
         }
 

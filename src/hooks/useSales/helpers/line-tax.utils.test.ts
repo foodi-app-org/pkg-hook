@@ -4,8 +4,9 @@ import { minor, moneyNumber } from 'exact-cart-totals'
 import { applyDiscountToCart, TypeDiscount } from './apply-discount-to-cart.utils'
 import { auditCart } from './cart-integrity.utils'
 import { exactMerchandise, exactTaxAddedMinor } from './exact-merchandise'
-import { effectiveTaxFields, isUnclassifiedTax, isVatResponsible, resolveCartLineTax, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
+import { cartFiscalStatus, effectiveTaxFields, isUnclassifiedTax, isVatResponsible, resolveCartLineTax, taxContextIssue, withCartTaxes, type LineTaxProfile } from './line-tax.utils'
 import { withFreshTaxFields } from './pricing-mismatch.utils'
+import { saleCartBlock } from './sale-submission.utils'
 import { tableSessionToCart } from './table-session-cart.utils'
 
 const CATALOG = [
@@ -199,5 +200,75 @@ describe('C1/C6: responsable de IVA efectivo (réplica de isVatResponsible del b
     expect(resolveCartLineTax({ taxCode: 'INC_BOLSA' }, ON, BAG_CATALOG)).toMatchObject({ code: 'INC_BOLSA', kind: 'PER_UNIT', amountPerUnit: 73 })
     expect(resolveCartLineTax({ taxCode: 'INC_BOLSA' }, { ...ON, regime: 'NO_RESPONSABLE_IVA' }, BAG_CATALOG)?.code).toBe('NO_GRAVADO')
     expect(resolveCartLineTax({ taxCode: 'INC_BOLSA' }, { ...ON, regime: 'REGIMEN_SIMPLE', vatResponsible: false }, BAG_CATALOG)?.code).toBe('NO_GRAVADO')
+  })
+})
+
+describe('C3: bienes exentos solo para productores (réplica del back)', () => {
+  const EXEMPT_CATALOG = [...CATALOG, { code: 'IVA_EXENTO', family: 'IVA', kind: 'PERCENT', rate: 0 }]
+
+  it('sin declarar o productor: IVA_EXENTO se conserva', () => {
+    expect(resolveCartLineTax({ taxCode: 'IVA_EXENTO' }, ON, EXEMPT_CATALOG)?.code).toBe('IVA_EXENTO')
+    expect(resolveCartLineTax({ taxCode: 'IVA_EXENTO' }, { ...ON, exemptProducer: null }, EXEMPT_CATALOG)?.code).toBe('IVA_EXENTO')
+    expect(resolveCartLineTax({ taxCode: 'IVA_EXENTO' }, { ...ON, exemptProducer: true }, EXEMPT_CATALOG)?.code).toBe('IVA_EXENTO')
+  })
+
+  it('declarado no productor: IVA_EXENTO se vende como IVA_EXCLUIDO; el resto no cambia', () => {
+    const profile = { ...ON, exemptProducer: false }
+    expect(resolveCartLineTax({ taxCode: 'IVA_EXENTO' }, profile, EXEMPT_CATALOG)).toEqual({ code: 'IVA_EXCLUIDO', kind: 'PERCENT', rate: 0, included: true })
+    expect(resolveCartLineTax({ taxCode: 'IVA_19' }, profile, EXEMPT_CATALOG)?.code).toBe('IVA_19')
+  })
+
+  it('no responsable de IVA: gana NO_GRAVADO', () => {
+    expect(resolveCartLineTax({ taxCode: 'IVA_EXENTO' }, { ...ON, regime: 'NO_RESPONSABLE_IVA', exemptProducer: false }, EXEMPT_CATALOG)?.code).toBe('NO_GRAVADO')
+  })
+})
+
+describe('H9: consultas fiscales con error (falla cerrada)', () => {
+  const failed = new Error('Cannot query field "vatResponsible" on type "StoreTaxProfile".')
+  const ok = { profileLoading: false, categoriesCount: CATALOG.length }
+  const cartBlock = (liveTaxIssue: string) => saleCartBlock({
+    liveTaxIssue, exactIssue: null, auditValid: true, auditIssue: undefined,
+    discountPayloadIssue: '', legacyCartIssue: '', payloadSubtotalMatches: true
+  })
+
+  it('perfil con error y sin dato: hay problema y el cobro queda bloqueado', () => {
+    const issue = taxContextIssue({ profile: null, profileLoading: false, profileError: failed, categoriesCount: 0 })
+    expect(issue).toBe('No se pudo consultar la configuración de impuestos. Revisa la conexión y vuelve a intentar antes de cobrar.')
+    // Sin el guard, el carrito se calcularía como "tienda sin impuestos" y sin aviso.
+    expect(withCartTaxes([line(1000, { taxCode: 'IVA_19' })], null, [])).toMatchObject({ issue: '', active: false })
+    expect(cartBlock(issue)).toEqual({ title: 'Verifica los impuestos', backgroundColor: 'warning', description: issue })
+  })
+
+  it('perfil con error pero con dato en caché: se usa el dato', () => {
+    expect(taxContextIssue({ ...ok, profile: ON, profileError: failed })).toBe('')
+    expect(taxContextIssue({ ...ok, profile: { taxEnabled: false }, profileError: failed, categoriesCount: 0 })).toBe('')
+    expect(cartBlock('')).toBeNull()
+  })
+
+  it('catálogo con error y sin dato (impuestos activos): bloquea con su mensaje', () => {
+    expect(taxContextIssue({ profile: ON, profileLoading: false, categoriesCount: 0, categoriesError: failed }))
+      .toBe('No se pudo consultar el catálogo de impuestos. Revisa la conexión y vuelve a intentar antes de cobrar.')
+  })
+
+  it('catálogo con error pero con dato en caché, o tienda sin impuestos: no bloquea', () => {
+    expect(taxContextIssue({ ...ok, profile: ON, categoriesError: failed })).toBe('')
+    expect(taxContextIssue({ profile: { taxEnabled: false }, profileLoading: false, categoriesCount: 0, categoriesError: failed })).toBe('')
+  })
+
+  it('caso normal sin cambios: cargando avisa; sin error ni carga no hay problema', () => {
+    expect(taxContextIssue({ profile: null, profileLoading: true, categoriesCount: 0 })).toBe('Consultando la configuración de impuestos…')
+    expect(taxContextIssue({ profile: null, profileLoading: true, profileError: failed, categoriesCount: 0 })).toBe('Consultando la configuración de impuestos…')
+    expect(taxContextIssue({ ...ok, profile: ON })).toBe('')
+    expect(taxContextIssue({ profile: null, profileLoading: false, categoriesCount: 0 })).toBe('')
+  })
+})
+
+describe('cartFiscalStatus: estado fiscal para avisos del POS', () => {
+  it('resume impuestos activos, responsable de IVA efectivo y productor de exentos', () => {
+    expect(cartFiscalStatus(null)).toBeNull()
+    expect(cartFiscalStatus(ON)).toEqual({ taxEnabled: true, vatResponsible: true, exemptProducer: null })
+    expect(cartFiscalStatus({ ...ON, regime: 'REGIMEN_SIMPLE', vatResponsible: false, exemptProducer: false }))
+      .toEqual({ taxEnabled: true, vatResponsible: false, exemptProducer: false })
+    expect(cartFiscalStatus({ taxEnabled: false, regime: 'NO_RESPONSABLE_IVA' })).toEqual({ taxEnabled: false, vatResponsible: false, exemptProducer: null })
   })
 })

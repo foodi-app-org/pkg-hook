@@ -1,8 +1,7 @@
 import { useApolloClient, useMutation } from '@apollo/client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { GET_ALL_CATEGORIES_WITH_PRODUCT } from '../useCatWithProduct/queries'
-import { useLocalStorage } from '../useLocalSorage'
 import {
   GET_ALL_PRODUCT_STORE,
   UPDATE_PRODUCT_FOOD
@@ -108,7 +107,13 @@ export const useCreateProduct = ({
 
   const [updateImageProducts] = useSetImageProducts()
 
-  const [names, setName] = useLocalStorage('productName', '')
+  // El nombre vive solo en memoria: el formulario abre vacío. Al volver a Detalles de un
+  // producto ya creado lo repone `hydrateProductForm` con el dato del backend.
+  const [names, setName] = useState('')
+  useEffect(() => {
+    // Limpia el borrador que versiones anteriores dejaban en localStorage.
+    try { window.localStorage.removeItem('productName') } catch { /* almacenamiento no disponible */ }
+  }, [])
   const [showMore, setShowMore] = useState(50)
   const [search, setSearch] = useState('')
   const [active, setActive] = useState(STEPS.PRODUCT)
@@ -557,7 +562,8 @@ export const useCreateProduct = ({
         ProDescuento,
         ValueDelivery: check?.desc ? 0 : ValueDelivery,
         ProDescription,
-        pName: names,
+        // Sin espacios en los extremos ni repetidos: así se guarda y se busca.
+        pName: `${names ?? ''}`.replace(/\s+/g, ' ').trim(),
         manageStock: checkStock,
         ...(manualSku ? { pCode: manualSku } : {}),
         carProId,
@@ -576,7 +582,7 @@ export const useCreateProduct = ({
 
         // Enviar el código de barras solo si el usuario lo ingresó; si va vacío
         // el backend genera un EAN-13 válido automáticamente.
-        ...(ProBarCode ? { ProBarCode: `${ProBarCode}` } : {}),
+        ...(`${ProBarCode ?? ''}`.trim() ? { ProBarCode: `${ProBarCode}`.trim() } : {}),
 
         // Impuesto: null = hereda la categoría / "precio incluye" de la tienda.
         ...buildProductTaxInput(values)
@@ -736,6 +742,69 @@ export const useCreateProduct = ({
     }
   }
 
+  /**
+   * Deja el formulario como recién abierto: sin producto, valores, tags ni errores.
+   * Se usa al terminar («crear otro producto») y al descartar el flujo.
+   */
+  const resetProductForm = () => {
+    setValues({
+      ProPrice: 0,
+      ProDescuento: 0,
+      ProDescription: '',
+      ProWeight: '',
+      ProHeight: '',
+      ValueDelivery: 0,
+      carProId: '',
+      ProBarCode: ''
+    })
+    setName('')
+    setPid(null)
+    setStock(1)
+    setCheckStock(true)
+    setCheck({ availability: true, noAvailability: false, desc: false, freeShipping: false })
+    setErrors({
+      names: false,
+      ProPrice: false,
+      ProDescuento: false,
+      ProDescription: false,
+      ProWeight: false,
+      ProHeight: false,
+      ValueDelivery: false
+    })
+    setPreviewImg(initialState)
+    setTags([])
+    setActive(STEPS.PRODUCT)
+  }
+
+  /**
+   * Sincroniza el formulario con el producto guardado en el backend (fuente de
+   * verdad): códigos generados, montos normalizados e inventario.
+   * @param product - Producto devuelto por el backend.
+   */
+  const hydrateProductForm = (product: Record<string, any> | null | undefined) => {
+    if (!product?.pId) return
+    setPid(String(product.pId))
+    setName(`${product.pName ?? ''}`)
+    setValues(prev => ({
+      ...prev,
+      ProPrice: Number(product.ProPrice ?? 0) || 0,
+      ProDescuento: Number(product.ProDescuento ?? 0) || 0,
+      ValueDelivery: Number(product.ValueDelivery ?? 0) || 0,
+      ProDescription: `${product.ProDescription ?? ''}`,
+      carProId: `${product.carProId ?? ''}`,
+      ProBarCode: `${product.ProBarCode ?? ''}`,
+      pCode: `${product.pCode ?? ''}`,
+      // Solo si el backend los devolvió: una consulta sin estos campos no debe borrarlos.
+      ...(product.minStock !== undefined ? { minStock: Number(product.minStock ?? 0) || 0 } : {}),
+      ...(product.maxStock !== undefined ? { maxStock: product.maxStock === null ? null : Number(product.maxStock) } : {}),
+      taxCode: product.taxCode ?? '',
+      priceIncludesTax: product.priceIncludesTax ?? null
+    }))
+    setStock(Number(product.stock ?? 0) || 0)
+    setCheckStock(product.manageStock !== false)
+    setCheck(prev => ({ ...prev, desc: Number(product.ProDelivery ?? 0) === 1 }))
+  }
+
   return {
     errors,
     src,
@@ -772,6 +841,8 @@ export const useCreateProduct = ({
     setErrors,
     setCheck,
     handleRegister,
+    resetProductForm,
+    hydrateProductForm,
     setActive,
     STEPS,
     handleRegisterTags,
