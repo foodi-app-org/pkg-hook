@@ -18,6 +18,11 @@ export interface SaleProductLine {
   reference: string | null
   image: string | null
   productId: string | null
+  /** Estado actual del producto original en el catálogo (null: ya no existe o se desconoce). */
+  catalogState?: number | null
+  /** Descripción y código de barras registrados al vender. */
+  description?: string | null
+  barcode?: string | null
   catalog: 'available' | 'removed' | 'unknown'
   quantity: number | null
   unitPrice: string | null
@@ -28,7 +33,7 @@ export interface SaleProductLine {
   verified: boolean
   courtesy: boolean
   note: string | null
-  choiceGroups: { id: string, label: string, choices: { id: string, label: string }[] }[]
+  choiceGroups: { id: string, label: string, catalogOptionalId?: string | null, choices: { id: string, label: string, catalogId?: string | null }[] }[]
   extras: {
     id: string
     label: string
@@ -38,6 +43,8 @@ export interface SaleProductLine {
     net: string | null
     recorded: boolean
     catalogProductId: string | null
+    catalogExtraId: string | null
+    image: string | null
   }[]
   adjustments: { key: string, label: string, value: string, effect: 'ADD' | 'SUBTRACT' | 'INFO', percent?: number | null, rate?: number | null }[]
   financials?: SaleProductFinancials
@@ -45,6 +52,10 @@ export interface SaleProductLine {
 
 export interface SoldExtraSnapshot {
   exPid?: string | null
+  /** Complemento original del catálogo; `exPid` es el de la copia vendida. */
+  catalogExtraId?: string | null
+  /** Imagen vigente del complemento original (si existe). */
+  extraImage?: string | null
   extraName?: string | null
   extraPrice?: number | string | null
   newExtraPrice?: number | string | null
@@ -52,11 +63,15 @@ export interface SoldExtraSnapshot {
 }
 export interface SoldSubOptionSnapshot {
   opSubExPid?: string | null
+  /** Sub-opción original del catálogo; `opSubExPid` es el de la copia vendida. */
+  catalogSubOptionalId?: string | null
   OptionalSubProName?: string | null
   check?: boolean | null
 }
 export interface SoldOptionSnapshot {
   opExPid?: string | null
+  /** Opcional original del catálogo; `opExPid` es el de la copia vendida. */
+  catalogOptionalId?: string | null
   OptionalProName?: string | null
   ExtProductFoodsSubOptionalAll?: (SoldSubOptionSnapshot | null)[] | null
 }
@@ -69,9 +84,15 @@ export interface SoldCartSnapshot {
   comments?: string | null
   products?: {
     pId?: string | null
+    /** Producto original del catálogo; `pId` es el de la copia vendida y no existe en el catálogo. */
+    catalogProductId?: string | null
+    /** Estado actual del original: 1 activo, 0 desactivado, -1 archivado; null si ya no existe. */
+    catalogState?: number | null
     pName?: string | null
     pCode?: string | null
     ProImage?: string | null
+    ProDescription?: string | null
+    ProBarCode?: string | null
     ProPrice?: number | string | null
     free?: boolean | number | string | null
     ExtProductFoodsAll?: (SoldExtraSnapshot | null)[] | null
@@ -239,7 +260,9 @@ export function mapProductLines (carts: readonly (SoldCartSnapshot | null | unde
         gross: match === undefined ? null : amount(match.gross),
         net: match !== undefined ? amount(match.net) : amount(extra.newExtraPrice) ?? recordedTotal(extra.extraPrice, count),
         recorded: match === undefined,
-        catalogProductId: product?.pId ?? null,
+        catalogProductId: product?.catalogProductId ?? null,
+        catalogExtraId: extra.catalogExtraId ?? null,
+        image: resolveImage(extra.extraImage) ?? null,
         verified: match
       }
     })
@@ -256,8 +279,11 @@ export function mapProductLines (carts: readonly (SoldCartSnapshot | null | unde
       name: text(product?.pName, 'Producto registrado'),
       reference: product?.pCode?.trim() || null,
       image: resolveImage(product?.ProImage) ?? null,
-      productId: product?.pId ?? cart.pId ?? null,
-      catalog: product === null ? 'removed' : (product.pId ?? cart.pId) ? 'available' : 'unknown',
+      productId: product?.catalogProductId ?? null,
+      catalogState: product?.catalogState ?? null,
+      description: product?.ProDescription?.trim() || null,
+      barcode: product?.ProBarCode?.trim() || null,
+      catalog: product === null ? 'removed' : product.catalogProductId ? 'available' : 'unknown',
       quantity: count,
       unitPrice: amount(cart.priceProduct),
       originalUnitPrice: amount(product?.ProPrice),
@@ -272,11 +298,11 @@ export function mapProductLines (carts: readonly (SoldCartSnapshot | null | unde
         if (group === null || group === undefined) return []
         const choices = (group.ExtProductFoodsSubOptionalAll ?? [])
           .filter((option): option is SoldSubOptionSnapshot => option !== null && option !== undefined && option.check !== false)
-          .map((option, optionIndex) => ({ id: option.opSubExPid ?? `choice-${optionIndex}`, label: text(option.OptionalSubProName, 'Opción registrada') }))
+          .map((option, optionIndex) => ({ id: option.opSubExPid ?? `choice-${optionIndex}`, label: text(option.OptionalSubProName, 'Opción registrada'), catalogId: option.catalogSubOptionalId ?? null }))
 
-        return choices.length > 0 ? [{ id: `group-${group.opExPid ?? groupIndex}`, label: text(group.OptionalProName, 'Opcionales'), choices }] : []
+        return choices.length > 0 ? [{ id: `group-${group.opExPid ?? groupIndex}`, label: text(group.OptionalProName, 'Opcionales'), catalogOptionalId: group.catalogOptionalId ?? null, choices }] : []
       }),
-      extras: mappedExtras.map(extra => ({ id: extra.id, label: extra.label, quantity: extra.quantity, unitPrice: extra.unitPrice, gross: extra.gross, net: extra.net, recorded: extra.recorded, catalogProductId: extra.catalogProductId })),
+      extras: mappedExtras.map(extra => ({ id: extra.id, label: extra.label, quantity: extra.quantity, unitPrice: extra.unitPrice, gross: extra.gross, net: extra.net, recorded: extra.recorded, catalogProductId: extra.catalogProductId, catalogExtraId: extra.catalogExtraId, image: extra.image })),
       adjustments,
       financials
     }

@@ -14,8 +14,8 @@ const snapshot: InboxSaleSnapshot = {
   client: { clientName: 'Ana', clientLastName: 'Pérez' }, table: { tableName: 'Mesa 4', section: 'Terraza' },
   shoppingCarts: [
     { shoppingCartId: 'line-1', cantProducts: 2, priceProduct: 39000, comments: 'Sin tomate', products: {
-      pId: 'catalog-1', pName: 'Hamburguesa', free: false,
-      ExtProductFoodOptional: [{ opExPid: 'bread', OptionalProName: 'Pan', ExtProductFoodsSubOptionalAll: [{ opSubExPid: 'brioche', OptionalSubProName: 'Brioche', check: true }, { opSubExPid: 'plain', OptionalSubProName: 'Pan blanco', check: false }] }],
+      pId: 'sold-copy-1', catalogProductId: 'catalog-1', pName: 'Hamburguesa', free: false,
+      ExtProductFoodOptional: [{ opExPid: 'bread', catalogOptionalId: 'catalog-bread', OptionalProName: 'Pan', ExtProductFoodsSubOptionalAll: [{ opSubExPid: 'brioche', catalogSubOptionalId: 'catalog-brioche', OptionalSubProName: 'Brioche', check: true }, { opSubExPid: 'plain', OptionalSubProName: 'Pan blanco', check: false }] }],
       ExtProductFoodsAll: [{ exPid: 'bacon', extraName: 'Tocineta', extraPrice: 3000, quantity: 2, newExtraPrice: 6000 }]
     } },
     { shoppingCartId: 'line-2', cantProducts: 1, priceProduct: 16000, products: { pName: 'Limonada' } }
@@ -32,8 +32,9 @@ it('usa líneas verificadas por identidad y cantidad, y conserva selecciones y n
     id: 'line-1', productId: 'catalog-1', catalog: 'available', quantity: 2, unitPrice: '39000.00',
     productTotal: '78000.00', lineTotal: '84000.00', verified: true, note: 'Sin tomate'
   })
-  expect(first.choiceGroups).toEqual([{ id: 'group-bread', label: 'Pan', choices: [{ id: 'brioche', label: 'Brioche' }] }])
+  expect(first.choiceGroups).toEqual([{ id: 'group-bread', label: 'Pan', catalogOptionalId: 'catalog-bread', choices: [{ id: 'brioche', label: 'Brioche', catalogId: 'catalog-brioche' }] }])
   expect(first.extras[0]).toMatchObject({ label: 'Tocineta', quantity: 2, net: '6000.00', recorded: false, catalogProductId: 'catalog-1' })
+  expect(first.productId).not.toBe('sold-copy-1')
   expect(second).toMatchObject({ lineTotal: null, verified: false, catalog: 'unknown' })
   const [gone] = mapInboxDetail({ ...snapshot, shoppingCarts: [{ shoppingCartId: 'line-9', cantProducts: 1, priceProduct: 1000, products: null }] }).products
   expect(gone).toMatchObject({ catalog: 'removed', name: 'Producto registrado', unitPrice: '1000.00', productTotal: '1000.00' })

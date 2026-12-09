@@ -429,6 +429,8 @@ export const GET_ONE_SALE = gql`
 
           products {
             pId
+            catalogProductId
+            catalogState
             free
             carProId
             sizeId
@@ -473,6 +475,7 @@ export const GET_ONE_SALE = gql`
             ExtProductFoodOptional {
               pId
               opExPid
+              catalogOptionalId
               OptionalProName
               state
               code
@@ -487,6 +490,7 @@ export const GET_ONE_SALE = gql`
                 opExPid
                 idStore
                 opSubExPid
+                catalogSubOptionalId
                 OptionalSubProName
                 exCodeOptionExtra
                 exCode
@@ -497,6 +501,8 @@ export const GET_ONE_SALE = gql`
 
             ExtProductFoodsAll {
               pId
+              catalogExtraId
+              extraImage
               exPid
               exState
               extraName
