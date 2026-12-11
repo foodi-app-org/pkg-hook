@@ -14,6 +14,7 @@ export const FINANCIAL_QUERY_NAMES = [
   'GetDashboardSummary',
   'GetDashboardSalesTrend',
   'getAllSalesStore',
+  'getSalesStoreBoard',
   'getOneSalesStore'
 ] as const
 
