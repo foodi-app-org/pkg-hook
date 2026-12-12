@@ -4,11 +4,12 @@ import {
   useMutation,
   useQuery
 } from '@apollo/client'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 
 import { useStockUpdatedAllSubscription } from '../useStock'
 
+import { isLoadingWithoutData, shouldPrefetchNextPage } from './pageCache.helpers'
 import {
   FIND_PRODUCT_BY_BARCODE,
   GET_ALL_EXTRA_PRODUCT,
@@ -30,8 +31,10 @@ interface UseProductsFoodOptions {
   gender?: string[]
   max?: number
   min?: number | null
+  page?: number
   pState?: number
   search?: string | null
+  skip?: boolean
   isShopppingCard?: boolean | null
   toDate?: string | null
   dataSale?: Array<{ pId: string }>
@@ -50,8 +53,10 @@ export const useProductsFood = ({
   gender = [],
   max = 100,
   min = null,
+  page,
   pState,
   search = null,
+  skip = false,
   isShopppingCard = null,
   // toDate = null, // removed unused variable
   dataSale = [],
@@ -69,14 +74,16 @@ export const useProductsFood = ({
     gender,
     max,
     min,
+    page,
     pState,
     search,
     priceMin,
     priceMax,
     orderBy
-  }}, [categories, desc, gender, max, min, pState, search, priceMin, priceMax, orderBy, callback])
+  }}, [categories, desc, gender, max, min, page, pState, search, priceMin, priceMax, orderBy])
 
   const { data, loading, fetchMore, refetch, error, called } = useQuery(GET_ALL_PRODUCT_STORE, {
+    skip,
     onCompleted: (data) => {
       callback(data)
     },
@@ -88,6 +95,19 @@ export const useProductsFood = ({
   })
 
   const productsFood = data?.productFoodsAll?.data ?? []
+  const loadingWithoutData = isLoadingWithoutData(loading, Boolean(data?.productFoodsAll))
+  const totalPages = Number(data?.productFoodsAll?.pagination?.totalPages ?? 0)
+
+  // Precarga la página siguiente en la caché de Apollo para que el cambio de página
+  // se pinte sin esperar a la red. cache-first: no repite la petición si ya está cacheada.
+  useEffect(() => {
+    if (!shouldPrefetchNextPage({ skip, loading, page, totalPages })) return
+    client.query({
+      query: GET_ALL_PRODUCT_STORE,
+      variables: { ...variables, page: page + 1 },
+      fetchPolicy: 'cache-first'
+    }).catch(() => undefined)
+  }, [client, skip, loading, page, totalPages, variables])
   /**
    * Callback when subscription emits a stock update.
    * Updates Apollo cache for GET_ALL_PRODUCT_STORE with same variables so UI updates reactively.
@@ -152,6 +172,8 @@ export const useProductsFood = ({
       productsFood, {
         pagination: data?.productFoodsAll?.pagination || {},
         loading: called ? false : loading,
+        networkLoading: loading,
+        loadingWithoutData,
         error,
         showMore,
         fetchMore,
@@ -171,6 +193,8 @@ export const useProductsFood = ({
     {
       pagination: data?.productFoodsAll?.pagination || {},
       loading: called ? false : loading,
+      networkLoading: loading,
+      loadingWithoutData,
       error,
       isShopppingCard,
       showMore,

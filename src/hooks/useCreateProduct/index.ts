@@ -34,6 +34,8 @@ type UseCreateProductProps = {
    * duplicar la lógica de creación. En el catálogo normal se omite.
    */
   onProductCreated?: (product: Record<string, any>) => void
+  /** Cantidad inicial segura para contextos que crean el producto para una compra. */
+  initialStock?: number
 }
 
 
@@ -63,7 +65,8 @@ export const useCreateProduct = ({
   setAlertBox = () => {},
   sendNotification = () => {},
   initialBarcode = '',
-  onProductCreated
+  onProductCreated,
+  initialStock = 1
 }: UseCreateProductProps) => {
   const [errors, setErrors] = useState<{
     names: boolean
@@ -148,7 +151,7 @@ export const useCreateProduct = ({
   const notifiedCreatedRef = useRef<Set<string>>(new Set())
 
   // Stock
-  const [stock, setStock] = useState(1)
+  const [stock, setStock] = useState(Math.max(0, Math.trunc(initialStock)))
 
   // El manejo de stock está habilitado por defecto
   const [checkStock, setCheckStock] = useState(true)
@@ -618,19 +621,30 @@ export const useCreateProduct = ({
         data: productData
       } = dataResponse
 
-      const { pId } = productData
+      const pId = productData?.pId
 
       if (success) {
+        setPid(pId ?? null)
         // Asociamos el tag seleccionado al producto recién creado. El tag ya
         // existe (lo trae la lista de tags guardados), así que solo enlazamos su
         // tgId al producto; el backend actualiza la FK tgId del producto y el
         // campo getOneTags del producto pasa a devolver ese tag.
         const selectedTagId = tags?.id
         if (selectedTagId && pId) {
-          await handleRegisterTagToProduct({
-            pId,
-            tgId: selectedTagId
-          })
+          // El producto ya existe: un fallo al asociar la etiqueta no debe
+          // impedir que onProductCreated notifique la creación.
+          try {
+            await handleRegisterTagToProduct({
+              pId,
+              tgId: selectedTagId
+            })
+          } catch {
+            sendNotification?.({
+              backgroundColor: 'warning',
+              title: 'El producto se creó sin etiqueta',
+              description: 'No se pudo asociar la etiqueta. Asígnala al editar el producto.'
+            })
+          }
         }
 
         // Inyecta el producto recién creado en la caché de Apollo para que
@@ -639,8 +653,8 @@ export const useCreateProduct = ({
         const createdProduct = injectNewProductIntoCache({
           productData,
           formValues: {
-            ProPrice: check?.desc ? 0 : ProPrice,
-            ProDescuento: check?.desc ? 0 : ProDescuento,
+            ProPrice,
+            ProDescuento,
             ValueDelivery: check?.desc ? 0 : ValueDelivery,
             ProDescription,
             ProWeight,
@@ -705,10 +719,6 @@ export const useCreateProduct = ({
         }
       }
 
-      setPid(
-        response?.data?.updateProductFoods?.data?.pId ?? null
-      )
-
       // eslint-disable-next-line
       return response
 
@@ -759,7 +769,7 @@ export const useCreateProduct = ({
     })
     setName('')
     setPid(null)
-    setStock(1)
+    setStock(Math.max(0, Math.trunc(initialStock)))
     setCheckStock(true)
     setCheck({ availability: true, noAvailability: false, desc: false, freeShipping: false })
     setErrors({

@@ -88,6 +88,17 @@ describe('subscribeRefetchOnFocus (R9.08)', () => {
     expect(refetch).toHaveBeenCalledTimes(2)
   })
 
+  it('respeta el limitador: foco y visibilitychange juntos releen una sola vez', () => {
+    const win = new EventTarget()
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    const refetch = jest.fn(() => Promise.resolve())
+    let allowed = true
+    subscribeRefetchOnFocus({ window: win, document: doc }, refetch, () => { const ok = allowed; allowed = false; return ok })
+    win.dispatchEvent(new Event('focus'))
+    doc.dispatchEvent(new Event('visibilitychange'))
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
   it('no relee con la pestaña oculta', () => {
     const { doc, refetch } = setup('hidden')
     doc.dispatchEvent(new Event('visibilitychange'))

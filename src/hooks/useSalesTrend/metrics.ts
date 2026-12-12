@@ -1,4 +1,6 @@
+import { buildFinancialMetrics } from './financialMetrics'
 import type {
+  DashboardMetricDefinition,
   SalesMetric,
   SalesMetricGroup,
   SalesMetricId,
@@ -269,11 +271,15 @@ export const percentageChange = (current: number | null, previous: number | null
  *
  * @param trend - `getDashboardSalesTrend` payload.
  * @param mode - `interval` (default) or `cumulative`.
+ * @param catalog - Server metric catalog; without it `financial` is empty.
+ * @param metricIds - Catalog metrics to build (default: those the payload carries).
  * @returns The chart model, or null without a payload.
  */
 export const buildSalesTrendModel = (
   trend: SalesTrend | null | undefined,
-  mode: SalesTrendMode = 'interval'
+  mode: SalesTrendMode = 'interval',
+  catalog: readonly DashboardMetricDefinition[] = [],
+  metricIds?: readonly string[]
 ): SalesTrendModel | null => {
   if (!trend || !Array.isArray(trend.points)) return null
 
@@ -323,6 +329,7 @@ export const buildSalesTrendModel = (
     buckets: points.map((point) => point.bucket),
     statuses: points.map((point) => point.status),
     metrics,
+    financial: buildFinancialMetrics(trend, catalog, metricIds, mode),
     isPartial,
     comparableIntervals: comparable,
     hasSales,

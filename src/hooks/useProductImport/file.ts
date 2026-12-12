@@ -1,0 +1,391 @@
+/**
+ * Lectura del archivo de importación en el navegador. Sin React ni Apollo: funciones puras.
+ * Todas las celdas se devuelven como texto; el servidor normaliza montos y decide.
+ */
+import * as XLSX from 'xlsx'
+
+import type { ProductImportFieldKey, ProductImportRowInput } from './types'
+
+export const PRODUCT_IMPORT_MAX_BYTES = 10 * 1024 * 1024
+export const PRODUCT_IMPORT_MAX_ROWS = 20_000
+export const PRODUCT_IMPORT_EXTENSIONS: readonly string[] = ['.xlsx', '.xls', '.csv']
+
+export type ProductImportFileErrorCode = 'UNSUPPORTED_TYPE' | 'TOO_LARGE' | 'EMPTY' | 'NO_HEADERS' | 'NO_ROWS' | 'TOO_MANY_ROWS' | 'UNREADABLE'
+
+const FILE_ERROR_MESSAGE: Readonly<Record<ProductImportFileErrorCode, string>> = {
+  UNSUPPORTED_TYPE: 'Este tipo de archivo no se puede importar. Usa un archivo de Excel (.xlsx o .xls) o CSV.',
+  TOO_LARGE: 'El archivo pesa más de 10 MB. Divídelo en archivos más pequeños.',
+  EMPTY: 'El archivo está vacío.',
+  NO_HEADERS: 'La primera fila debe tener los nombres de las columnas (por ejemplo: Nombre, Precio, Cantidad).',
+  NO_ROWS: 'El archivo solo tiene los nombres de las columnas. Agrega al menos un producto.',
+  TOO_MANY_ROWS: 'El archivo tiene más de 20.000 productos. Divídelo en varios archivos.',
+  UNREADABLE: 'No se pudo leer el archivo. Puede estar dañado o protegido con contraseña.'
+}
+
+export class ProductImportFileError extends Error {
+  readonly code: ProductImportFileErrorCode
+  constructor(code: ProductImportFileErrorCode, message: string = FILE_ERROR_MESSAGE[code]) {
+    super(message)
+    this.name = 'ProductImportFileError'
+    this.code = code
+  }
+}
+
+/** Lo mínimo de `File` que se necesita; permite probar sin navegador. */
+export interface ProductImportFileSource {
+  name: string
+  size: number
+  type?: string
+  arrayBuffer: () => Promise<ArrayBuffer>
+}
+
+export interface ParsedProductImportFile {
+  fileName: string
+  headers: string[]
+  /** Filas de datos (sin la de encabezados ni las vacías), todas con el mismo ancho que `headers`. */
+  rows: string[][]
+  /** Número de fila real en el archivo (base 1) de cada elemento de `rows`. */
+  rowNumbers: number[]
+  /** Hoja leída; null en CSV. */
+  sheetName: string | null
+  warnings: string[]
+}
+
+const SEPARATORS = [',', ';', '\t', '|'] as const
+const SCIENTIFIC = /^-?\d(?:[.,]\d+)?e\+?\d+$/i
+const NUMERIC_ONLY = /^[\d.,\s$%-]+$/
+
+const extensionOf = (name: string): string => {
+  const dot = name.lastIndexOf('.')
+  return dot < 0 ? '' : name.slice(dot).toLowerCase()
+}
+
+const startsWith = (bytes: Uint8Array, signature: readonly number[]): boolean => signature.every((byte, index) => bytes[index] === byte)
+
+// UTF-8 (con o sin BOM) o UTF-16 con BOM; si hay bytes inválidos se asume Windows-1252 (Excel en español).
+export const decodeProductImportText = (bytes: Uint8Array): { text: string, encoding: 'utf-8' | 'utf-16' | 'windows-1252' } => {
+  if (startsWith(bytes, [0xFF, 0xFE])) {return { text: new TextDecoder('utf-16le').decode(bytes.subarray(2)), encoding: 'utf-16' }}
+  if (startsWith(bytes, [0xFE, 0xFF])) {return { text: new TextDecoder('utf-16be').decode(bytes.subarray(2)), encoding: 'utf-16' }}
+  const body = startsWith(bytes, [0xEF, 0xBB, 0xBF]) ? bytes.subarray(3) : bytes
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(body), encoding: 'utf-8' }
+  } catch {
+    return { text: new TextDecoder('windows-1252').decode(body), encoding: 'windows-1252' }
+  }
+}
+
+const countOutsideQuotes = (line: string, separator: string): number => {
+  let count = 0
+  let quoted = false
+  for (const char of line) {
+    if (char === '"') {quoted = !quoted} else if (!quoted && char === separator) {count += 1}
+  }
+  return count
+}
+
+// El separador es el que aparece en el encabezado y se repite igual en más filas.
+export const detectCsvSeparator = (text: string): string => {
+  const lines = text.split(/\r\n|\n|\r/).filter(line => line.trim() !== '').slice(0, 10)
+  const header = lines[0]
+  if (header === undefined) {return ','}
+  let best: { separator: string, consistent: number, count: number } | null = null
+  for (const separator of SEPARATORS) {
+    const count = countOutsideQuotes(header, separator)
+    if (count === 0) {continue}
+    const consistent = lines.filter(line => countOutsideQuotes(line, separator) === count).length
+    if (!best || consistent > best.consistent || (consistent === best.consistent && count > best.count)) {best = { separator, consistent, count }}
+  }
+  return best?.separator ?? ','
+}
+
+// CSV con comillas dobles, comillas escapadas ("") y saltos de línea dentro de una celda.
+export const parseCsvText = (text: string, separator: string): string[][] => {
+  const table: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  const pushCell = () => { row.push(cell); cell = '' }
+  const pushRow = () => { pushCell(); table.push(row); row = [] }
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index]
+    if (quoted) {
+      if (char !== '"') {cell += char} else if (text[index + 1] === '"') { cell += '"'; index += 1 } else {quoted = false}
+    } else if (char === '"' && cell === '') {
+      quoted = true
+    } else if (char === separator) {
+      pushCell()
+    } else if (char === '\n' || char === '\r') {
+      if (char === '\r' && text[index + 1] === '\n') {index += 1}
+      pushRow()
+    } else {
+      cell += char
+    }
+  }
+  if (cell !== '' || row.length > 0) {pushRow()}
+  return table
+}
+
+// Número sin notación científica ni separadores: «7501234567890123», «1500.67».
+const plainNumber = (value: number): string => {
+  if (!Number.isFinite(value)) {return ''}
+  if (Number.isInteger(value)) {return Math.abs(value) < 1e21 ? String(value) : value.toLocaleString('en-US', { useGrouping: false })}
+  const text = String(Number(value.toFixed(10)))
+  return /e/i.test(text) ? value.toFixed(10).replace(/\.?0+$/, '') : text
+}
+
+const sheetCellText = (cell: XLSX.CellObject | undefined): string => {
+  if (!cell || cell.v === undefined || cell.v === null || cell.t === 'z' || cell.t === 'e') {return ''}
+  const formatted = typeof cell.w === 'string' ? cell.w.trim() : ''
+  if (cell.t === 'n' && typeof cell.v === 'number') {
+    // Formato «0000000000000»: el texto visible conserva los ceros iniciales del código.
+    if (/^\d+$/.test(formatted) && Number(formatted) === cell.v) {return formatted}
+    if (formatted && typeof cell.z === 'string' && XLSX.SSF.is_date(cell.z)) {return formatted}
+    return plainNumber(cell.v)
+  }
+  if (cell.t === 'd') {return formatted || (cell.v instanceof Date ? cell.v.toISOString().slice(0, 10) : String(cell.v))}
+  if (cell.t === 'b') {return cell.v ? 'TRUE' : 'FALSE'}
+  return String(cell.v).trim()
+}
+
+const readWorkbook = (bytes: Uint8Array): { table: string[][], sheetName: string, warnings: string[] } => {
+  let workbook: XLSX.WorkBook
+  try {
+    workbook = XLSX.read(bytes, { type: 'array', cellText: true, cellNF: true, cellDates: false })
+  } catch {
+    throw new ProductImportFileError('UNREADABLE')
+  }
+  const withData = workbook.SheetNames.filter(name => Boolean(workbook.Sheets[name]?.['!ref']))
+  const sheetName = withData[0]
+  if (sheetName === undefined) {throw new ProductImportFileError('EMPTY')}
+  const sheet = workbook.Sheets[sheetName]
+  const range = XLSX.utils.decode_range(sheet['!ref'] ?? 'A1')
+  const table: string[][] = []
+  for (let r = 0; r <= range.e.r; r += 1) {
+    const row: string[] = []
+    if (r >= range.s.r) {
+      for (let c = 0; c <= range.e.c; c += 1) {
+        row.push(c < range.s.c ? '' : sheetCellText(sheet[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject | undefined))
+      }
+    }
+    table.push(row)
+  }
+  const warnings = withData.length > 1 ? [`El archivo tiene ${withData.length} hojas con datos. Solo se importa la primera: «${sheetName}».`] : []
+  return { table, sheetName, warnings }
+}
+
+const lastFilled = (row: readonly string[]): number => {
+  for (let index = row.length - 1; index >= 0; index -= 1) {
+    if (row[index] !== '') {return index}
+  }
+  return -1
+}
+
+/**
+ * Lee un archivo .xlsx, .xls o .csv y devuelve encabezados y filas como texto.
+ * @param file Archivo elegido por el usuario.
+ * @returns Encabezados, filas con su número real y advertencias de lectura.
+ * @throws {ProductImportFileError} Tipo no admitido, tamaño, archivo vacío, sin encabezados, sin filas o más de 20.000.
+ */
+export const parseProductImportFile = async (file: ProductImportFileSource): Promise<ParsedProductImportFile> => {
+  const extension = extensionOf(file.name)
+  if (!PRODUCT_IMPORT_EXTENSIONS.includes(extension)) {throw new ProductImportFileError('UNSUPPORTED_TYPE')}
+  if (file.size > PRODUCT_IMPORT_MAX_BYTES) {throw new ProductImportFileError('TOO_LARGE')}
+  if (file.size === 0) {throw new ProductImportFileError('EMPTY')}
+
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer())
+  } catch {
+    throw new ProductImportFileError('UNREADABLE')
+  }
+  if (bytes.length === 0) {throw new ProductImportFileError('EMPTY')}
+  if (bytes.length > PRODUCT_IMPORT_MAX_BYTES) {throw new ProductImportFileError('TOO_LARGE')}
+
+  const warnings: string[] = []
+  let table: string[][]
+  let sheetName: string | null = null
+  // El contenido manda sobre la extensión: un .csv renombrado a .xlsx se lee como texto para no perder ceros iniciales.
+  const isWorkbook = startsWith(bytes, [0x50, 0x4B]) || startsWith(bytes, [0xD0, 0xCF, 0x11, 0xE0])
+  if (isWorkbook) {
+    const read = readWorkbook(bytes)
+    table = read.table
+    sheetName = read.sheetName
+    warnings.push(...read.warnings)
+  } else {
+    const { text, encoding } = decodeProductImportText(bytes)
+    if (text.includes('\u0000')) {throw new ProductImportFileError(extension === '.csv' ? 'UNSUPPORTED_TYPE' : 'UNREADABLE')}
+    if (encoding === 'windows-1252') {warnings.push('El archivo no está guardado en UTF-8. Se leyó con la codificación de Excel para Windows; revisa que las tildes y la ñ se vean bien.')}
+    if (extension !== '.csv') {warnings.push('El archivo tiene extensión de Excel pero su contenido es texto separado por delimitadores. Se leyó como CSV.')}
+    table = parseCsvText(text, detectCsvSeparator(text)).map(row => row.map(cell => cell.trim()))
+  }
+
+  const headerIndex = table.findIndex(row => lastFilled(row) >= 0)
+  if (headerIndex < 0) {throw new ProductImportFileError('EMPTY')}
+  const headerRow = table[headerIndex]
+  const named = headerRow.filter(cell => cell !== '')
+  if (named.every(cell => NUMERIC_ONLY.test(cell))) {throw new ProductImportFileError('NO_HEADERS')}
+
+  const rows: string[][] = []
+  const rowNumbers: number[] = []
+  let width = lastFilled(headerRow) + 1
+  for (let index = headerIndex + 1; index < table.length; index += 1) {
+    const filled = lastFilled(table[index]) + 1
+    if (filled === 0) {continue}
+    width = Math.max(width, filled)
+    rows.push(table[index])
+    rowNumbers.push(index + 1)
+    if (rows.length > PRODUCT_IMPORT_MAX_ROWS) {throw new ProductImportFileError('TOO_MANY_ROWS')}
+  }
+  if (rows.length === 0) {throw new ProductImportFileError('NO_ROWS')}
+
+  const headers = Array.from({ length: width }, (_, index) => headerRow[index] || `Columna ${index + 1}`)
+  const unnamed = headers.filter((_, index) => !headerRow[index]).length
+  if (unnamed > 0) {warnings.push(unnamed === 1 ? 'Hay una columna con datos y sin nombre. No se importará a menos que la asocies.' : `Hay ${unnamed} columnas con datos y sin nombre. No se importarán a menos que las asocies.`)}
+  const repeated = headers.filter((header, index) => headers.findIndex(other => normalizeHeader(other) === normalizeHeader(header)) !== index)
+  if (repeated.length > 0) {warnings.push(`Hay columnas con el mismo nombre: ${[...new Set(repeated)].join(', ')}. Revisa a qué campo va cada una.`)}
+  const normalized = rows.map(row => Array.from({ length: width }, (_, index) => row[index] ?? ''))
+  if (normalized.some(row => row.some(cell => SCIENTIFIC.test(cell)))) {
+    warnings.push('Hay números guardados en formato científico (por ejemplo 7,5E+12). Si son códigos de barras, cambia esa columna a texto en tu archivo y vuelve a cargarlo.')
+  }
+  return { fileName: file.name, headers, rows: normalized, rowNumbers, sheetName, warnings }
+}
+
+/* ------------------------------------------------------------------ Asociación de columnas */
+
+export interface ProductImportFieldDefinition {
+  key: ProductImportFieldKey
+  label: string
+  required: boolean
+}
+
+/** Campos del sistema, en el orden en que se ofrecen al usuario. */
+export const PRODUCT_IMPORT_FIELDS: readonly ProductImportFieldDefinition[] = [
+  { key: 'name', label: 'Nombre', required: true },
+  { key: 'barcode', label: 'Código de barras', required: false },
+  { key: 'sku', label: 'Código interno (SKU)', required: false },
+  { key: 'category', label: 'Categoría', required: false },
+  { key: 'salePrice', label: 'Precio de venta', required: false },
+  { key: 'unitCost', label: 'Costo', required: false },
+  { key: 'quantity', label: 'Cantidad', required: false },
+  { key: 'supplier', label: 'Proveedor', required: false },
+  { key: 'supplierSku', label: 'Referencia del proveedor', required: false },
+  { key: 'taxCode', label: 'Impuesto', required: false }
+]
+
+// Sin tildes ni mayúsculas; guiones, puntos y símbolos como espacio: «PRECIO_AL_PUBLICO» → «precio al publico».
+export const normalizeHeader = (header: string): string =>
+  header.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** Sinónimos ya normalizados, del más al menos específico: el primero que aparezca gana el campo. */
+const FIELD_SYNONYMS: Readonly<Record<ProductImportFieldKey, readonly string[]>> = {
+  name: ['nombre', 'nombre del producto', 'nombre producto', 'producto', 'articulo', 'item', 'name', 'product', 'descripcion', 'description'],
+  barcode: ['codigo de barras', 'codigo barras', 'codigo de barra', 'cod barras', 'ean', 'ean13', 'ean 13', 'upc', 'barcode', 'bar code', 'referencia', 'ref'],
+  sku: ['sku', 'codigo', 'codigo interno', 'codigo producto', 'codigo del producto', 'cod', 'code', 'plu'],
+  category: ['categoria', 'categoria del producto', 'categoria producto', 'category', 'linea', 'familia', 'grupo', 'departamento'],
+  salePrice: ['precio de venta', 'precio venta', 'precio', 'pvp', 'precio al publico', 'precio publico', 'valor de venta', 'valor venta', 'sale price', 'price'],
+  unitCost: ['costo', 'costo unitario', 'valor de compra', 'valor compra', 'precio de compra', 'precio compra', 'costo de compra', 'coste', 'cost', 'unit cost'],
+  quantity: ['cantidad', 'stock', 'existencias', 'existencia', 'inventario', 'unidades', 'cant', 'qty', 'quantity'],
+  supplier: ['proveedor', 'nombre proveedor', 'nombre del proveedor', 'supplier', 'vendor'],
+  supplierSku: ['referencia proveedor', 'referencia del proveedor', 'ref proveedor', 'codigo proveedor', 'codigo del proveedor', 'sku proveedor', 'supplier sku'],
+  // La plantilla anterior trae «IMPUESTO (%)» (porcentaje informativo) y «CATEGORÍA IMPUESTO» (código): gana el código.
+  taxCode: ['categoria impuesto', 'categoria de impuesto', 'codigo impuesto', 'codigo de impuesto', 'tipo de impuesto', 'impuesto', 'iva', 'tax', 'tax code']
+}
+
+/** Campo del sistema por columna del archivo (mismo índice que `headers`); null = «No importar». */
+export type ProductImportColumnMapping = Array<ProductImportFieldKey | null>
+
+export interface ProductImportMappingSuggestion {
+  mapping: ProductImportColumnMapping
+  /** Índices de columnas que no se reconocieron. */
+  unknownColumns: number[]
+  /** Campos del sistema que ninguna columna cubre. */
+  missingFields: ProductImportFieldKey[]
+}
+
+export const missingProductImportFields = (mapping: ProductImportColumnMapping): ProductImportFieldKey[] =>
+  PRODUCT_IMPORT_FIELDS.map(field => field.key).filter(key => !mapping.includes(key))
+
+/**
+ * Propone a qué campo del sistema corresponde cada columna. Un campo se asigna a una sola columna.
+ * @param headers Encabezados del archivo.
+ * @returns Asociación sugerida, columnas desconocidas y campos sin asociar.
+ */
+export const suggestColumnMapping = (headers: readonly string[]): ProductImportMappingSuggestion => {
+  const normalized = headers.map(normalizeHeader)
+  const mapping: ProductImportColumnMapping = headers.map(() => null)
+  for (const { key } of PRODUCT_IMPORT_FIELDS) {
+    for (const synonym of FIELD_SYNONYMS[key]) {
+      const column = normalized.findIndex((header, index) => header === synonym && mapping[index] === null)
+      if (column >= 0) { mapping[column] = key; break }
+    }
+  }
+  return {
+    mapping,
+    unknownColumns: mapping.flatMap((field, index) => field === null ? [index] : []),
+    missingFields: missingProductImportFields(mapping)
+  }
+}
+
+/* ------------------------------------------------------------------ Filas para el servidor */
+
+// Entero o null. «5», «5,0» y «5.00» valen 5; cualquier otra cosa no es una cantidad.
+export const parseImportQuantity = (value: string): number | null => {
+  const compact = value.replace(/\s/g, '')
+  const match = /^([+-]?\d+)(?:[.,]0+)?$/.exec(compact)
+  if (!match) {return null}
+  const quantity = Number.parseInt(match[1], 10)
+  return Math.abs(quantity) <= 2_147_483_647 ? quantity : null
+}
+
+const quantityColumn = (mapping: ProductImportColumnMapping): number => mapping.indexOf('quantity')
+
+// Filas (número real) cuya cantidad tiene texto que no es un entero: se envían sin cantidad.
+export const invalidQuantityRows = (parsed: Pick<ParsedProductImportFile, 'rows' | 'rowNumbers'>, mapping: ProductImportColumnMapping): number[] => {
+  const column = quantityColumn(mapping)
+  if (column < 0) {return []}
+  return parsed.rows.flatMap((row, index) => {
+    const value = (row[column] ?? '').trim()
+    return value !== '' && parseImportQuantity(value) === null ? [parsed.rowNumbers[index]] : []
+  })
+}
+
+/**
+ * Convierte las filas leídas en la entrada del servidor. No interpreta montos: solo recorta espacios.
+ * Las filas sin ningún dato en las columnas asociadas se omiten.
+ * @param parsed Resultado de `parseProductImportFile`.
+ * @param mapping Campo del sistema por columna.
+ * @returns Filas con `rowNumber` igual a la fila real del archivo.
+ */
+export const buildImportRows = (parsed: Pick<ParsedProductImportFile, 'rows' | 'rowNumbers'>, mapping: ProductImportColumnMapping): ProductImportRowInput[] => {
+  const result: ProductImportRowInput[] = []
+  parsed.rows.forEach((cells, index) => {
+    const row: ProductImportRowInput = { rowNumber: parsed.rowNumbers[index] ?? index + 2 }
+    let filled = false
+    mapping.forEach((field, column) => {
+      if (field === null) {return}
+      const value = (cells[column] ?? '').trim()
+      if (value !== '') {filled = true}
+      // Dos columnas hacia el mismo campo: se conserva el primer valor con contenido.
+      if (row[field] !== undefined && row[field] !== null) {return}
+      if (field === 'quantity') {row.quantity = value === '' ? null : parseImportQuantity(value)} else {row[field] = value === '' ? null : value}
+    })
+    if (filled) {result.push(row)}
+  })
+  return result
+}
+
+const fnv1a = (text: string, seed: number): string => {
+  let hash = seed
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+ // Clave idempotente estable: el mismo archivo con la misma asociación de columnas produce la misma clave,
+ // así un reintento o una recarga reanudan el mismo borrador en lugar de crear otro.
+export const productImportKey = (parsed: Pick<ParsedProductImportFile, 'fileName' | 'headers' | 'rows'>, mapping: ProductImportColumnMapping): string => {
+  const content = [parsed.fileName, parsed.headers.join('\u001f'), mapping.map(field => field ?? '').join('\u001f'), ...parsed.rows.map(row => row.join('\u001f'))].join('\u001e')
+  return `pimp-${fnv1a(content, 0x811C9DC5)}${fnv1a(content, 0x01234567)}-${parsed.rows.length}`
+}

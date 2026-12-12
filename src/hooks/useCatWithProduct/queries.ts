@@ -120,6 +120,7 @@ query ExtProductFoodsAll($search: String, $min: Int, $max: Int, $pId: ID) {
 `
 export const GET_ALL_CATEGORIES_WITH_PRODUCT = gql`
 query getCatProductsWithProduct(
+  $includeProducts: Boolean! = true
   $search: String
   $productName: String
   $min: Int
@@ -151,7 +152,7 @@ query getCatProductsWithProduct(
       pState
       createdAt
       updatedAt
-      productFoodsAll {
+      productFoodsAll @include(if: $includeProducts) {
         pId
         stock
         manageStock

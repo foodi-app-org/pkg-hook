@@ -7,6 +7,7 @@ import { CatProductWithProduct, GetCatProductsWithProductResponse, ICatWithProdu
  * Query variables for GET_ALL_CATEGORIES_WITH_PRODUCT
  */
 type GetCatProductsWithProductVars = {
+  includeProducts: boolean
   search?: string | null
   productName?: string | null
   gender?: Array<string | number>
@@ -34,6 +35,7 @@ export const useCatWithProduct = (
   }
 ] => {
   const {
+    includeProducts = true,
     max = 400,
     min = 0,
     search = null,
@@ -57,6 +59,7 @@ export const useCatWithProduct = (
     },
     fetchPolicy: 'network-only',
     variables: {
+      includeProducts,
       search,
       productName,
       gender,

@@ -16,8 +16,15 @@ export const GET_PURCHASE_ORDER = gql`
   query purchaseOrder($id: ID!) { purchaseOrder(id: $id) { success message code order { ${ORDER_FIELDS} } } }
 `
 export const GET_SUPPLIER_PRODUCTS = gql`
-  query supplierProducts($thirdPartyId: ID, $unitType: String, $unitId: ID) {
-    supplierProducts(thirdPartyId: $thirdPartyId, unitType: $unitType, unitId: $unitId) { success message code items { ${SUPPLIER_PRODUCT_FIELDS} } }
+  query supplierProducts($thirdPartyId: ID, $unitType: String, $unitId: ID, $unitIds: [ID!], $search: String, $limit: Int, $offset: Int) {
+    supplierProducts(thirdPartyId: $thirdPartyId, unitType: $unitType, unitId: $unitId, unitIds: $unitIds, search: $search, limit: $limit, offset: $offset) { success message code total items { ${SUPPLIER_PRODUCT_FIELDS} } }
+  }
+`
+export const GET_SUPPLIER_PRODUCT_CANDIDATES = gql`
+  query supplierProductCandidates($thirdPartyId: ID!, $search: String!, $mode: SupplierProductSearchMode!, $after: String) {
+    supplierProductCandidates(thirdPartyId: $thirdPartyId, search: $search, mode: $mode, after: $after) {
+      success message nextCursor items { id name sku barcode linked }
+    }
   }
 `
 export const CREATE_PURCHASE_ORDER = gql`

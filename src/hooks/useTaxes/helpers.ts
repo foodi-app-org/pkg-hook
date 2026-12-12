@@ -101,11 +101,17 @@ interface FocusTargets {
  * para que un POS abierto se entere de cambios fiscales antes de cobrar.
  * @param targets ventana y documento donde escuchar.
  * @param refetch consulta a releer.
+ * @param shouldRefresh limita la frecuencia (p. ej. un RefreshGate compartido); por defecto siempre relee.
  * @returns desuscripción.
  */
-export const subscribeRefetchOnFocus = (targets: FocusTargets, refetch: () => Promise<unknown>): (() => void) => {
+export const subscribeRefetchOnFocus = (
+  targets: FocusTargets,
+  refetch: () => Promise<unknown>,
+  shouldRefresh: () => boolean = () => true
+): (() => void) => {
   const refresh = () => {
     if (targets.document.visibilityState === 'hidden') return
+    if (!shouldRefresh()) return
     void refetch().catch(() => undefined)
   }
   targets.window.addEventListener('focus', refresh)

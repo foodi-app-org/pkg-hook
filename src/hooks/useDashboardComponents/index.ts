@@ -14,11 +14,26 @@ const GET_DASHBOARD_COMPONENTS = gql`
   }
 `
 
+/** Layout of a widget as stored in `coordinates` (JSON scalar: the client receives an object). */
+type DashboardCoordinates = {
+  x: number
+  y: number
+  w: number
+  h?: number
+  static?: boolean
+  noResize?: boolean
+  moved?: boolean
+  name: string
+  id: string
+  title: string
+  [key: string]: unknown
+}
+
 type DashboardComponent = {
   id: string
   idStore: string
-  idUser: string
-  coordinates: string
+  idUser: string | null
+  coordinates: DashboardCoordinates
 }
 
 type UseDashboardComponentsResult = {

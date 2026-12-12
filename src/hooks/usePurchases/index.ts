@@ -8,6 +8,7 @@ import {
   GET_PURCHASE_TREND,
   GET_PURCHASE_ORDER,
   GET_PURCHASE_ORDERS,
+  GET_SUPPLIER_PRODUCT_CANDIDATES,
   GET_SUPPLIER_PRODUCTS,
   REMOVE_SUPPLIER_PRODUCT,
   UPDATE_PURCHASE_ORDER,
@@ -145,9 +146,39 @@ export const usePurchaseOrder = (id?: string | null) => {
   return { order: (data?.purchaseOrder?.order ?? null) as PurchaseOrder | null, loading, refetch }
 }
 
-export const useSupplierProducts = (filter: { thirdPartyId?: string | null, unitType?: InventoryUnitType | null, unitId?: string | null }, skip = false) => {
+/** Sin `limit` el servidor devuelve hasta 500 filas; `total` cuenta todas las coincidencias del filtro. */
+export const useSupplierProducts = (filter: { thirdPartyId?: string | null, unitType?: InventoryUnitType | null, unitId?: string | null, unitIds?: string[] | null, search?: string | null, limit?: number | null, offset?: number | null }, skip = false) => {
   const { data, loading, error, refetch } = useQuery(GET_SUPPLIER_PRODUCTS, { variables: filter, skip, fetchPolicy: 'cache-and-network' })
-  return { items: (data?.supplierProducts?.items ?? EMPTY_LIST) as SupplierProduct[], loading, errorMessage: error?.message ?? (data?.supplierProducts?.success === false ? String(data.supplierProducts.message) : null), refetch }
+  const items = (data?.supplierProducts?.items ?? EMPTY_LIST) as SupplierProduct[]
+  return { items, total: Number(data?.supplierProducts?.total ?? items.length), loading, errorMessage: error?.message ?? (data?.supplierProducts?.success === false ? String(data.supplierProducts.message) : null), refetch }
+}
+
+export type SupplierProductSearchMode = 'NAME' | 'CODE'
+
+export interface SupplierProductCandidate {
+  id: string
+  name: string
+  sku: string | null
+  barcode: string | null
+  linked: boolean
+}
+
+export const useSupplierProductCandidates = (variables: { thirdPartyId: string, search: string, mode: SupplierProductSearchMode, after: string | null }, skip = false) => {
+  const { data, loading, error, refetch } = useQuery(GET_SUPPLIER_PRODUCT_CANDIDATES, {
+    variables,
+    skip,
+    // No conservar cada combinación de búsqueda y página en la caché global.
+    fetchPolicy: 'no-cache',
+    notifyOnNetworkStatusChange: true
+  })
+  const result = data?.supplierProductCandidates
+  return {
+    items: (result?.items ?? EMPTY_LIST) as SupplierProductCandidate[],
+    nextCursor: (result?.nextCursor ?? null) as string | null,
+    loading,
+    errorMessage: error?.message ?? (result?.success === false ? String(result.message) : null),
+    refetch
+  }
 }
 
 export const usePurchaseOrderMutations = () => {
@@ -168,8 +199,8 @@ export const usePurchaseOrderMutations = () => {
     approvePurchaseOrder: async (id: string) => (await approve({ variables: { id } })).data?.approvePurchaseOrder as OrderResult,
     cancelPurchaseOrder: async (id: string, reason: string) => (await cancel({ variables: { id, reason } })).data?.cancelPurchaseOrder as OrderResult,
     closePurchaseOrder: async (id: string, reason: string) => (await close({ variables: { id, reason } })).data?.closePurchaseOrder as OrderResult,
-    upsertSupplierProduct: async (input: { thirdPartyId: string, unitType: InventoryUnitType, unitId: string, supplierSku?: string | null, purchaseUnit?: string | null, conversionFactor?: number, preferred?: boolean }) =>
-      (await upsertSp({ variables: { input } })).data?.upsertSupplierProduct as PurchaseResult & { supplierProduct: SupplierProduct | null },
+    upsertSupplierProduct: async (input: { thirdPartyId: string, unitType: InventoryUnitType, unitId: string, supplierSku?: string | null, purchaseUnit?: string | null, conversionFactor?: number | null, preferred?: boolean, createOnly?: boolean }, { refetch = true } = {}) =>
+      (await upsertSp({ variables: { input }, ...(refetch ? {} : { refetchQueries: [] }) })).data?.upsertSupplierProduct as PurchaseResult & { supplierProduct: SupplierProduct | null },
     removeSupplierProduct: async (id: string) => (await removeSp({ variables: { id } })).data?.removeSupplierProduct as PurchaseResult,
     saving: [createState, updateState, approveState, cancelState, closeState, upsertState, removeState].some(state => state.loading)
   }

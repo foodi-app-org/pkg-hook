@@ -20,6 +20,8 @@ export interface SalesTrendPoint {
   unitsSold: number
   averageTicket: number
   status: SalesTrendPointStatus
+  /** Requested catalog metrics, in request order (only when `metrics` was asked for). */
+  metrics?: DashboardMetricValue[]
 }
 
 export interface SalesTrendRange {
@@ -52,6 +54,11 @@ export interface SalesTrend {
   cancelledOrders: number
   partiallyRefundedOrders: number
   fullyRefundedOrders: number
+  /** Totals of the requested catalog metrics (only when `metrics` was asked for). */
+  metrics?: DashboardMetricTotal[]
+  coverage?: DashboardMetricCoverage | null
+  /** Server notes about how the figures were obtained (e.g. incomplete costs). */
+  notes?: string[]
 }
 
 export type SalesTrendMode = 'interval' | 'cumulative'
@@ -110,6 +117,8 @@ export interface SalesTrendModel {
   buckets: string[]
   statuses: SalesTrendPointStatus[]
   metrics: Record<SalesMetricId, SalesMetric>
+  /** Catalog-driven financial metrics (empty without a catalog or `metrics` in the request). */
+  financial: FinancialMetric[]
   /** True when the period is still open: totals and the comparison are partial. */
   isPartial: boolean
   /** Number of intervals compared with the previous period. */
@@ -118,4 +127,105 @@ export interface SalesTrendModel {
   hasRefunds: boolean
   /** True when no interval has any movement at all. */
   isEmpty: boolean
+}
+
+/* ---------- Metric catalog and financial metrics (server contract) ---------- */
+
+export type DashboardMetricGroup = 'SALES' | 'PROFITABILITY' | 'COSTS' | 'LOSSES' | 'PURCHASES' | 'TAXES'
+
+export type DashboardMetricUnit = 'MONEY' | 'COUNT' | 'PERCENT'
+
+export type DashboardChartKind = 'LINE' | 'BAR' | 'AREA'
+
+/** Single source of labels, units, chart kind and sign of every metric. */
+export interface DashboardMetricDefinition {
+  id: string
+  group: DashboardMetricGroup
+  unit: DashboardMetricUnit
+  label: string
+  description: string
+  additive: boolean
+  chart: DashboardChartKind
+  /** A negative value (or a drop) is a loss, not just a smaller figure. */
+  negativeIsBad: boolean
+}
+
+/** `value: null` = not determinable (never zero). */
+export interface DashboardMetricValue {
+  id: string
+  value: number | null
+}
+
+export interface DashboardMetricTotal {
+  id: string
+  value: number | null
+  previous: number | null
+  changeAbs: number | null
+  changePct: number | null
+}
+
+export interface DashboardMetricCoverage {
+  unitsPct: number | null
+  amountPct: number | null
+  soldUnits: number
+  unknownCostUnits: number
+}
+
+export type DashboardProfitabilityDimension = 'PRODUCT' | 'CATEGORY'
+
+export type DashboardProfitabilityOrder = 'PROFIT_DESC' | 'PROFIT_ASC' | 'MARGIN_ASC' | 'MARGIN_DESC'
+
+export interface DashboardProfitabilityRow {
+  dimension: string
+  id: string | null
+  name: string | null
+  units: number
+  revenueExTax: number | null
+  cost: number | null
+  profit: number | null
+  marginPct: number | null
+  markupPct: number | null
+  profitSharePct: number | null
+  unknownCostUnits: number
+  belowCost: boolean
+}
+
+export interface DashboardProfitability {
+  rows: DashboardProfitabilityRow[]
+  total: number
+  coverage: DashboardMetricCoverage | null
+  notes: string[]
+}
+
+/** A component of a derived metric (e.g. gross profit for the margin), per interval. */
+export interface FinancialMetricComponent {
+  id: string
+  label: string
+  unit: DashboardMetricUnit
+  values: Array<number | null>
+}
+
+/** A catalog metric ready to plot: series, previous period and totals. */
+export interface FinancialMetric {
+  id: string
+  definition: DashboardMetricDefinition
+  /** One value per interval; `null` = not determinable (a gap, never zero). */
+  values: Array<number | null>
+  /** Previous period aligned by interval index. */
+  previousValues: Array<number | null>
+  total: number | null
+  previous: number | null
+  changeAbs: number | null
+  changePct: number | null
+  /** False when neither a total nor any interval has a figure. */
+  determinable: boolean
+  /** Why it cannot be shown (set when `determinable` is false). */
+  insufficientReason?: string
+  /** Components for the tooltip, only those requested alongside the metric. */
+  components: FinancialMetricComponent[]
+}
+
+export interface FinancialMetricUnitGroup {
+  unit: DashboardMetricUnit
+  metrics: FinancialMetric[]
 }
