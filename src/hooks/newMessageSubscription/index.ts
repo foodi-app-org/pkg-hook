@@ -26,8 +26,9 @@ export const newMessageSubscription = (
 ) => {
   const subscription = useSubscription(NEW_MESSAGE_SUBSCRIPTION, {
     variables: { idStore },
+    // Sin tienda no hay canal válido.
+    skip: !idStore,
     onSubscriptionData: ({ subscriptionData }) => {
-      console.log({subscriptionData})
       if (subscriptionData.data && subscriptionData.data.newMessage) {
         // Llama a la función proporcionada cuando se recibe un nuevo mensaje
         onMessageReceived(subscriptionData.data.newMessage)

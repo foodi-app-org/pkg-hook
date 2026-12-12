@@ -39,14 +39,17 @@ export function paymentChoices(legacy: readonly {payId?: string | null;name?: st
  * @param checkout.subtotal
  * @param checkout.delivery
  * @param checkout.total
+ * @param checkout.tip propina incluida en el total
  * @param quote
+ * @param tip propina voluntaria (fuera de la base)
  */
-export function verifyCheckoutAmounts(merchandise: unknown, delivery: unknown, checkout: {subtotal:unknown;delivery:unknown;total:unknown}, quote?: {merchandiseNet:string;posCharge:string;checkoutTotal:string}|null): string {
+export function verifyCheckoutAmounts(merchandise: unknown, delivery: unknown, checkout: {subtotal:unknown;delivery:unknown;total:unknown;tip?:unknown}, quote?: {merchandiseNet:string;posCharge:string;checkoutTotal:string}|null, tip: unknown = 0): string {
   try {
-    const net=minor(merchandise), fee=minor(delivery), total=net+fee
+    // Propina fuera de la base: checkoutTotal = neto + domicilio + propina (computeSaleSettlement).
+    const net=minor(merchandise), fee=minor(delivery), gratuity=minor(tip), total=net+fee+gratuity
     // Guard the GraphQL Float compatibility boundary, too.
     moneyNumber(total)
-    if (minor(checkout.subtotal)!==net || minor(checkout.delivery)!==fee || minor(checkout.total)!==total) return 'Los importes del cobro no coinciden con la mercancía y el domicilio. Actualiza antes de cobrar.'
+    if (minor(checkout.subtotal)!==net || minor(checkout.delivery)!==fee || minor(checkout.tip??0)!==gratuity || minor(checkout.total)!==total) return 'Los importes del cobro no coinciden con la mercancía y el domicilio. Actualiza antes de cobrar.'
     if (quote && (minor(quote.merchandiseNet)!==net || minor(quote.posCharge)!==fee || minor(quote.checkoutTotal)!==total)) return 'La cotización financiera no coincide con el total POS. Actualiza el domicilio.'
     return ''
   } catch { return 'Importes financieros inválidos. Revisa el carrito.' }

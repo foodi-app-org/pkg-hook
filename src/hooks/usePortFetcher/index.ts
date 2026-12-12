@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 
 /**
+ * @deprecated The returned port is not reserved (race with other processes).
+ * Use the endpoints published at runtime (`window.__POS_RUNTIME__`, `/api/ws`).
+ */
+/**
  * Custom hook to fetch a free port from the API route `/api/port`.
  *
  * @returns {Object} Object containing the fetched port and loading/error states

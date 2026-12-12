@@ -24,6 +24,7 @@ const GET_DASHBOARD_SUMMARY = gql`
   query GetDashboardSummary($filter: DashboardFilterInput) {
     getDashboardSummary(filter: $filter) {
       revenue { value previousValue percentageChange trend }
+      revenueExcludingTax { value previousValue percentageChange trend }
       grossRevenue { value previousValue percentageChange trend }
       refunds { value previousValue percentageChange trend }
       orders { value previousValue percentageChange trend }

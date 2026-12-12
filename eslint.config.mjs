@@ -149,6 +149,27 @@ export default defineConfig([
     },
   },
 
+  // R9.09 (MON-3): en los hooks de dinero nada de parseFloat/toFixed; usar el motor (exact-cart-totals)
+  // o los helpers en centavos (useSales/helpers/money-minor.utils).
+  {
+    files: [
+      'src/hooks/useSales/**/*.{ts,tsx}',
+      'src/hooks/useCart/**/*.{ts,tsx}',
+      'src/hooks/useTableSessions/**/*.{ts,tsx}',
+      'src/hooks/useTaxes/**/*.{ts,tsx}',
+      'src/hooks/useCashManagement/checkout.ts'
+    ],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: "CallExpression[callee.name='parseFloat']", message: 'Dinero: usa el motor (exact-cart-totals), no parseFloat.' },
+        { selector: "CallExpression[callee.property.name='parseFloat']", message: 'Dinero: usa el motor (exact-cart-totals), no parseFloat.' },
+        { selector: "CallExpression[callee.property.name='toFixed']", message: 'Dinero: usa formatMinor/moneyNumber del motor, no toFixed.' }
+      ]
+    }
+  },
+
   // GraphQL linting placeholder (if @graphql-eslint installed and GraphQL config present)
   {
     files: ['**/*.graphql', '**/*.gql', '**/*.{ts,tsx,js,jsx}'],

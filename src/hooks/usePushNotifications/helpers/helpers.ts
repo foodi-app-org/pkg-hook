@@ -1,3 +1,5 @@
+import { runtimeBackendBase } from '../../../utils/posRuntime'
+
 export type NotificationInfo = {
   title?: string
   /** Text displayed below the notification title. */
@@ -16,7 +18,12 @@ export type PushSubscriptionResponse = {
 }
 
 const DEFAULT_API_URL = 'http://localhost:4000'
-const API_URL = (process.env.NEXT_PUBLIC_PUSH_API_URL || DEFAULT_API_URL).replace(/\/+$/, '')
+/**
+ * Push API base, read per request: the desktop runtime (OS-assigned backend
+ * port) first; the build-time URL/default only on web/dev.
+ * @returns {string} Base URL ('' on the desktop while the backend is unavailable).
+ */
+const apiUrl = (): string => runtimeBackendBase(process.env.NEXT_PUBLIC_PUSH_API_URL || DEFAULT_API_URL)
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ''
 
 /** Push APIs require a secure context; localhost is considered secure by browsers. */
@@ -144,7 +151,9 @@ async function toSubscribeError(cause: unknown): Promise<Error> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_URL}${path}`, {
+  const base = apiUrl()
+  if (!base) throw new Error('El servidor local no está disponible.')
+  const response = await fetch(`${base}${path}`, {
     ...init,
     headers: {
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),

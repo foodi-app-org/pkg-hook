@@ -45,3 +45,10 @@ export const GENERAL_LEDGER = gql`
     }
   }
 `
+
+/** R7.10: cambia la cuenta de un concepto (solo asientos futuros). Requiere propietario o finance.update. */
+export const UPDATE_ACCOUNTING_MAPPING = gql`
+  mutation updateAccountingMapping($input: UpdateAccountingMappingInput!) {
+    updateAccountingMapping(input: $input) { id code name type normalSide systemKey active concepts }
+  }
+`

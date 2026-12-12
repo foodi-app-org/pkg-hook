@@ -1,3 +1,4 @@
+import { isUnsupportedLocatorMetadata } from './index'
 import { shouldRefetchOnRevision, type LocatorRevisionState } from './index'
 
 const open = (revision: string | null, unitId = 'p1'): LocatorRevisionState => ({ skip: false, unitId, unitType: 'PRODUCT', revision })
@@ -38,5 +39,20 @@ describe('shouldRefetchOnEvent', () => {
     expect(shouldRefetchOnEvent({ kind: 'READY', units: [] }, unit)).toBe(true)
     expect(shouldRefetchOnEvent({ kind: 'CHANGE', units: [{ unitType: 'EXTRA', unitId: 'p-1' }] }, unit)).toBe(false)
     expect(shouldRefetchOnEvent({ kind: 'CHANGE', units: [{ unitType: 'PRODUCT', unitId: 'p-2' }] }, unit)).toBe(false)
+  })
+})
+
+describe('compatibilidad con esquemas anteriores', () => {
+  const missing = { message: 'Cannot query field "createdAt" on type "InventoryCommitmentLocationDetail".' }
+
+  it('detecta la validación GraphQL aunque Apollo la entregue por HTTP 400', () => {
+    expect(isUnsupportedLocatorMetadata({ graphQLErrors: [missing] })).toBe(true)
+    expect(isUnsupportedLocatorMetadata({ networkError: { result: { errors: [missing] } } })).toBe(true)
+  })
+
+  it('no encubre errores de conexión, permisos ni otro campo inválido', () => {
+    expect(isUnsupportedLocatorMetadata({ networkError: new Error('timeout') })).toBe(false)
+    expect(isUnsupportedLocatorMetadata({ graphQLErrors: [missing, { message: 'Forbidden' }] })).toBe(false)
+    expect(isUnsupportedLocatorMetadata({ graphQLErrors: [{ message: 'Cannot query field "createdAt" on type "User".' }] })).toBe(false)
   })
 })

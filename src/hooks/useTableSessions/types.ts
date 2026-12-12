@@ -21,6 +21,35 @@ export interface TableSessionItem {
   voidedBy?: string | null
   voidedAt?: string | null
   voidReason?: string | null
+  /** Category name of the line's product. */
+  productCategory?: string | null
+  /** Current catalog product (null when it no longer exists). */
+  product?: TableSessionProduct | null
+}
+
+/** Catalog data of a tab line's product: what the cashier needs to identify and price it. */
+export interface TableSessionProduct {
+  pId: string
+  pName?: string | null
+  pCode?: string | null
+  ProBarCode?: string | null
+  ProImage?: string | null
+  /** Current catalog price. */
+  ProPrice?: number | null
+  /** Price before the discount (struck-through); not a percentage. */
+  ProDescuento?: number | null
+  ProDescription?: string | null
+  ProOutstanding?: number | null
+  /** VAT percentage included in the price. */
+  vat?: number | null
+  /** TAX-3: categoría fiscal propia (null = hereda de la tienda). */
+  taxCode?: string | null
+  /** TAX-3: el precio incluye el impuesto (null = hereda de la tienda). */
+  priceIncludesTax?: boolean | null
+  /** H1: impuesto efectivo resuelto por el back (null con impuestos desactivados). */
+  taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null
+  pState?: number | null
+  getOneTags?: { nameTag?: string | null } | null
 }
 
 export interface TableSession {

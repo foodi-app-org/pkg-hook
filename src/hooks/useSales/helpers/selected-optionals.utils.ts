@@ -5,7 +5,7 @@ interface SelectableSubOption {
   check?: unknown
 }
 
-interface SelectableOptionalGroup {
+export interface SelectableOptionalGroup {
   opExPid?: unknown
   code?: unknown
   ExtProductFoodsSubOptionalAll?: readonly (SelectableSubOption | null)[] | null

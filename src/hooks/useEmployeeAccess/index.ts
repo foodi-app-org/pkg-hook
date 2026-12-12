@@ -30,10 +30,14 @@ export interface EmployeeAccessPreview {
   expiresAt: string | null
   sessionMatches: boolean
   sessionMismatch: boolean
-  methods: { session: boolean, password: boolean, emailCode: boolean }
+  methods: { session: boolean, password: boolean, emailCode: boolean, whatsappCode: boolean }
   maskedEmail: string | null
+  maskedPhone: string | null
   claimed: boolean
 }
+
+/** Where the identity code is sent: verified e-mail or the WhatsApp the store registered. */
+export type EmployeeAccessChallengeChannel = 'EMAIL' | 'WHATSAPP'
 
 export interface RedeemEmployeeAccessResult {
   token: string
@@ -71,15 +75,15 @@ export const GET_EMPLOYEE_ACCESS_PREVIEW = gql`
   query employeeAccessPreview($token: String!) {
     employeeAccessPreview(token: $token) {
       status storeName roleName employeeName expiresAt sessionMatches sessionMismatch
-      methods { session password emailCode }
-      maskedEmail claimed
+      methods { session password emailCode whatsappCode }
+      maskedEmail maskedPhone claimed
     }
   }
 `
 
 export const START_EMPLOYEE_ACCESS_CHALLENGE = gql`
-  mutation startEmployeeAccessChallenge($token: String!, $claim: String) {
-    startEmployeeAccessChallenge(token: $token, claim: $claim) { claim destination expiresAt }
+  mutation startEmployeeAccessChallenge($token: String!, $claim: String, $channel: EmployeeAccessChallengeChannel) {
+    startEmployeeAccessChallenge(token: $token, claim: $claim, channel: $channel) { claim destination expiresAt channel }
   }
 `
 
@@ -162,8 +166,12 @@ export const useEmployeeAccessRedemption = () => {
   const [redeemMutation, redeemState] = useMutation(REDEEM_EMPLOYEE_ACCESS, { errorPolicy: 'all' })
 
   return {
-    startChallenge: async (token: string, claim?: string | null): Promise<{ claim: string, destination: string, expiresAt: string }> => {
-      const { data, errors } = await challengeMutation({ variables: { token, claim: claim ?? null } })
+    startChallenge: async (
+      token: string,
+      claim?: string | null,
+      channel: EmployeeAccessChallengeChannel = 'EMAIL'
+    ): Promise<{ claim: string, destination: string, expiresAt: string, channel: EmployeeAccessChallengeChannel }> => {
+      const { data, errors } = await challengeMutation({ variables: { token, claim: claim ?? null, channel } })
       if (!data?.startEmployeeAccessChallenge) throw firstError(errors, 'No pudimos enviar el código.')
       return data.startEmployeeAccessChallenge
     },

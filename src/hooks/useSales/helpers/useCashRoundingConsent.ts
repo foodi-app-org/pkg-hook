@@ -47,16 +47,17 @@ export const reconcileRoundingConsent = (state: RoundingConsentState, signature:
  * volver al mismo total o medio exige aceptar de nuevo.
  * @param offerKey Identidad de la oferta vigente ('' si no hay oferta).
  * @param signature Firma de la venta.
+ * @param isLocked true mientras la operación de caja está bloqueada o hay una venta en vuelo: accept/clear no hacen nada.
  * @returns Estado y acciones del consentimiento.
  */
-export function useCashRoundingConsent (offerKey: string, signature: string): { active: boolean, accept: () => void, clear: () => void } {
+export function useCashRoundingConsent (offerKey: string, signature: string, isLocked: () => boolean): { active: boolean, accept: () => void, clear: () => void } {
   const [state, setState] = useState<RoundingConsentState>({ consent: '', signature })
   const current = reconcileRoundingConsent(state, signature)
   // Ajuste durante el render (patrón de React para derivar de props previas): sin efecto ni frame intermedio.
   if (current !== state) setState(current)
   return {
     active: offerKey !== '' && current.consent === offerKey,
-    accept: () => { if (offerKey !== '') setState({ consent: offerKey, signature }) },
-    clear: () => { setState({ consent: '', signature }) }
+    accept: () => { if (offerKey !== '' && !isLocked()) setState({ consent: offerKey, signature }) },
+    clear: () => { if (!isLocked()) setState({ consent: '', signature }) }
   }
 }

@@ -2,7 +2,7 @@ import { useQuery } from '@apollo/client'
 import { useState } from 'react'
 
 import { SPANISH_MONTHS } from '../../../utils/index'
-import { GET_ALL_SALES } from '../../useReport/queries'
+import { GET_ALL_SALES } from '../queries'
 
 // Función para calcular el total de ventas por mes
 const calculateSalesByMonth = (salesData: { pDatCre: string; totalProductsPrice: number; netTotal?: number | null }[]) => {

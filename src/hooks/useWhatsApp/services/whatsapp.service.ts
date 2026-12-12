@@ -9,11 +9,34 @@ export type WhatsAppMessageStats = {
   updatedAt: string | null
 }
 
-export type WhatsAppStatus = {
+/** Supervisor phase of the session (microservice `SessionPhase`). */
+export type WhatsAppSessionPhase =
+  | 'stopped' | 'queued' | 'starting' | 'qr_required' | 'authenticated'
+  | 'ready' | 'reconnecting' | 'reauth_required' | 'error'
+
+/** Session detail the service adds to /api/status (absent on older services). */
+export type WhatsAppSessionDetail = {
+  phase?: WhatsAppSessionPhase
+  linked?: boolean
+  lastError?: string | null
+  lastErrorKind?: string | null
+  nextRetryAt?: string | null
+  attempt?: number
+  qrGeneration?: number
+}
+
+export type WhatsAppStatus = WhatsAppSessionDetail & {
   status?: string
   connected?: boolean
   campaignRunning?: boolean
   [key: string]: unknown
+}
+
+export type WhatsAppLogoutResponse = {
+  success: boolean
+  remote?: 'confirmed' | 'skipped' | 'failed'
+  localRemoved?: boolean
+  error?: string
 }
 
 export type WhatsAppQR = {
@@ -142,4 +165,18 @@ export const whatsappService = {
   },
   getMessageStats: () =>
   request<WhatsAppMessageStats>('/api/messages/stats'),
+
+  /**
+   * Explicit start: retry now, or link again after the link was revoked.
+   * @returns The session state after the request.
+   */
+  startSession: () =>
+    request<WhatsAppStatus>('/api/session/start', { method: 'POST' }),
+
+  /**
+   * Explicit unlink: closes the session and removes the stored credentials.
+   * @returns The unlink outcome.
+   */
+  logoutSession: () =>
+    request<WhatsAppLogoutResponse>('/api/session/logout', { method: 'POST' }),
 }

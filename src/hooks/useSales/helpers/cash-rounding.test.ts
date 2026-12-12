@@ -2,6 +2,17 @@ import { cashRoundingOffer, verifyPhysicalCheckout } from '../../useCashManageme
 
 import { calculateCashCheckout } from './cash-checkout.utils'
 import { assertPaymentEvidence, buildPaymentAttempt, paymentVariables, readMarker } from './cash-sale-attempt'
+import { roundingApplies, useCashRoundingConsent } from './useCashRoundingConsent'
+
+// Estado de un solo useState fuera de React (entorno node): el hook se vuelve a invocar como un render.
+const mockHookState: { value: unknown, initialized: boolean } = { value: undefined, initialized: false }
+jest.mock('react', () => ({
+  ...jest.requireActual('react'),
+  useState: (initial: unknown) => {
+    if (!mockHookState.initialized) { mockHookState.value = initial; mockHookState.initialized = true }
+    return [mockHookState.value, (next: unknown) => { mockHookState.value = next }]
+  }
+}))
 
 const session = { roundingUnitMinor: '5000', roundingRule: 'REJECT' }
 const context = { reference: 'T-1', storeId: 's', actorId: 'a', sessionId: 'cs', payId: 'cash', kind: 'CASH' }
@@ -60,6 +71,31 @@ describe('redondeo de efectivo con consentimiento', () => {
     expect(() => readMarker(JSON.stringify({ ...marker, settlementMinor: '900000' }), 's')).toThrow('Importes pendientes no verificables')
   })
 
+  it('aceptar o quitar el redondeo no hace nada con la operación de caja bloqueada o una venta en vuelo', () => {
+    const offer = cashRoundingOffer(session, 'CASH', 8798)
+    const base = { kind: 'cash' as const, subtotal: 8798, delivery: 0, receivedText: '10.000', hasItems: true }
+    const payable = (active: boolean): number => calculateCashCheckout(roundingApplies(true, 'cash', active) ? { ...base, payableMinor: offer?.payableMinor } : base).payable
+    let locked = true
+    const render = (): ReturnType<typeof useCashRoundingConsent> => useCashRoundingConsent('oferta-8798', 'venta-8798|efectivo', () => locked)
+    mockHookState.initialized = false
+
+    render().accept()
+    expect(render().active).toBe(false)
+    expect(payable(render().active)).toBe(8798)
+
+    locked = false
+    render().accept()
+    expect(render().active).toBe(true)
+    expect(payable(render().active)).toBe(8750)
+
+    locked = true
+    render().clear()
+    expect(render().active).toBe(true)
+    locked = false
+    render().clear()
+    expect(render().active).toBe(false)
+  })
+
   it('sin redondeo el intento queda igual que antes (compatibilidad)', () => {
     const marker = buildPaymentAttempt({ ...context, total: 8800, received: 10000, change: 1200 })
     expect(marker.settlementMinor).toBeUndefined()
@@ -67,5 +103,21 @@ describe('redondeo de efectivo con consentimiento', () => {
     // Un marcador anterior sin settlementMinor sigue siendo recuperable.
     expect(readMarker(JSON.stringify(marker), 's')).toEqual(marker)
     expect(paymentVariables({ ...marker, settlementMinor: marker.amountMinor }).paymentInput).not.toHaveProperty('cashRoundDown')
+  })
+})
+
+describe('PAY-5: referencia de autorización en tarjeta/transferencia', () => {
+  const base = { reference: 'T-1', storeId: 's', actorId: 'a', sessionId: 'cs', payId: 'card', total: 11900, received: null, change: 0 }
+  it.each(['CARD', 'BANK_TRANSFER'])('%s sin referencia se cobra (opcional); con referencia viaja en el marcador y en la mutación', kind => {
+    expect(paymentVariables(buildPaymentAttempt({ ...base, kind })).paymentInput).not.toHaveProperty('authorizationReference')
+    expect(paymentVariables(buildPaymentAttempt({ ...base, kind, authorizationReference: '   ' })).paymentInput).not.toHaveProperty('authorizationReference')
+    const marker = buildPaymentAttempt({ ...base, kind, authorizationReference: ' AUT-77 ' })
+    expect(marker.authorizationReference).toBe('AUT-77')
+    expect(paymentVariables(marker).paymentInput).toMatchObject({ authorizationReference: 'AUT-77' })
+    expect(readMarker(JSON.stringify(marker), 's')).toMatchObject({ authorizationReference: 'AUT-77' })
+  })
+  it('otros medios y venta en cero tampoco la exigen', () => {
+    expect(paymentVariables(buildPaymentAttempt({ ...base, kind: 'DIGITAL_WALLET' })).paymentInput).not.toHaveProperty('authorizationReference')
+    expect(() => buildPaymentAttempt({ ...base, kind: 'CARD', total: 0 })).not.toThrow()
   })
 })

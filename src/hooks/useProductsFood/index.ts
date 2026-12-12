@@ -32,6 +32,7 @@ interface UseProductsFoodOptions {
   min?: number | null
   pState?: number
   search?: string | null
+  skip?: boolean
   isShopppingCard?: boolean | null
   toDate?: string | null
   dataSale?: Array<{ pId: string }>
@@ -52,6 +53,7 @@ export const useProductsFood = ({
   min = null,
   pState,
   search = null,
+  skip = false,
   isShopppingCard = null,
   // toDate = null, // removed unused variable
   dataSale = [],
@@ -77,6 +79,7 @@ export const useProductsFood = ({
   }}, [categories, desc, gender, max, min, pState, search, priceMin, priceMax, orderBy, callback])
 
   const { data, loading, fetchMore, refetch, error, called } = useQuery(GET_ALL_PRODUCT_STORE, {
+    skip,
     onCompleted: (data) => {
       callback(data)
     },
@@ -502,6 +505,10 @@ export const useDeleteProductsFood = ({
 }
 
 
+/** Valores vacíos compartidos: misma referencia en cada render (seguros como dependencia de efectos). */
+const EMPTY_PRODUCT: Record<string, any> = Object.freeze({})
+const EMPTY_LIST: any[] = Object.freeze([]) as unknown as any[]
+
 export const useExtProductFoodsAll = () => {
   const [ExtProductFoodsAll,
     {
@@ -522,7 +529,7 @@ export const useExtProductFoodsAll = () => {
   return [
     handleExtProductFoodsAll,
     {
-      data: data?.ExtProductFoodsAll || [],
+      data: data?.ExtProductFoodsAll || EMPTY_LIST,
       loading,
       error
     }
@@ -550,7 +557,7 @@ export const useExtProductFoodsOptionalAll = () => {
   };
   return [handleGetExtProductFood,
     {
-      data: data?.ExtProductFoodsOptionalAll || [],
+      data: data?.ExtProductFoodsOptionalAll || EMPTY_LIST,
       loading,
       error
     }]
@@ -594,7 +601,9 @@ export const useGetOneProductsFood = ({ fetchOnlyProduct = false }: UseGetOnePro
   };
   const handleFunctionQuery = fetchOnlyProduct ? productFoodsOne : handleGetOneProduct
   return [handleFunctionQuery, {
-    data: data?.productFoodsOne || {},
+    // Referencia estable mientras no hay producto (cargando, inexistente o deshabilitado):
+    // un `{}` nuevo en cada render dispara en bucle los efectos que dependen de `data`.
+    data: data?.productFoodsOne || EMPTY_PRODUCT,
     dataExtra,
     dataOptional,
     loading,

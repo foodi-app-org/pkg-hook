@@ -27,14 +27,25 @@ const GET_ORDER_BOARD_HISTORY = gql`
           toStatusId
           fromStatusName
           toStatusName
+          fromStatusColor
+          fromStatusBackgroundColor
+          toStatusColor
+          toStatusBackgroundColor
           movedBy
           movedByName
+          actor { isOwner employment employeeId }
           createdAt
         }
       }
     }
   }
 `
+
+export interface OrderBoardActor {
+  isOwner: boolean
+  employment: 'ACTIVE' | 'SUSPENDED' | 'REVOKED' | 'INVITED' | null
+  employeeId: string | null
+}
 
 export interface OrderBoardHistoryEntry {
   id: string
@@ -45,8 +56,13 @@ export interface OrderBoardHistoryEntry {
   toStatusId: string
   fromStatusName: string | null
   toStatusName: string | null
+  fromStatusColor: string | null
+  fromStatusBackgroundColor: string | null
+  toStatusColor: string | null
+  toStatusBackgroundColor: string | null
   movedBy: string
   movedByName: string | null
+  actor: OrderBoardActor | null
   createdAt: string
 }
 

@@ -1,7 +1,7 @@
 import { useQuery, ApolloError, ApolloQueryResult } from '@apollo/client'
 
 import { GET_ALL_CATEGORIES_WITH_PRODUCT } from './queries'
-import { GetCatProductsWithProductResponse, ICatWithProduct } from './types'
+import { CatProductWithProduct, GetCatProductsWithProductResponse, ICatWithProduct } from './types'
 
 /**
  * Query variables for GET_ALL_CATEGORIES_WITH_PRODUCT
@@ -25,7 +25,7 @@ type GetCatProductsWithProductVars = {
 export const useCatWithProduct = (
   options: Partial<ICatWithProduct> = {}
 ): [
-  ICatWithProduct[] | undefined,
+  CatProductWithProduct[] | undefined,
   {
     loading: boolean
     error?: ApolloError | null
@@ -70,7 +70,7 @@ export const useCatWithProduct = (
   const totalCount = data?.getCatProductsWithProduct?.totalCount
 
   return [
-    data?.getCatProductsWithProduct?.catProductsWithProduct as ICatWithProduct[] | undefined,
+    data?.getCatProductsWithProduct?.catProductsWithProduct,
     {
       loading,
       error,

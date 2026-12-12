@@ -1,7 +1,7 @@
-
 import { TypeDiscount } from '../helpers/apply-discount-to-cart.utils'
 import { SalesActionTypes } from '../helpers/constants'
 
+import type { FreshProduct } from '../helpers/pricing-mismatch.utils'
 import type { Product } from 'typesdefs'
 /**
  * Basic notification payload used across hook
@@ -105,6 +105,8 @@ export type SalesReducerAction =
     | { type: SalesActionTypes.UPDATE_SUCCESS_QUANTITY_EDITING_PRODUCT; payload: { payload: { pId: string } } }
     | { type: SalesActionTypes.CANCEL_UPDATE_QUANTITY_EDITING_PRODUCT; payload: { payload: { pId: string } } }
     | { type: SalesActionTypes.REMOVE_ALL_PRODUCTS }
+    /** H7: producto fresco por pId (su `taxPreview`) tras un `pricing.mismatch`. */
+    | { type: SalesActionTypes.REFRESH_TAX_FIELDS; payload: ReadonlyMap<string, FreshProduct> }
     | { type: SalesActionTypes.TOGGLE_FREE_PRODUCT; payload: { pId: string } }
     | { type: SalesActionTypes.TOGGLE_EDITING_PRODUCT; payload: { payload: { pId: string } } }
     | { type: SalesActionTypes.INCREMENT; id: string }
@@ -197,6 +199,7 @@ export interface UseSalesReturn {
     handleSubmit: () => void
     handleChangeFilterProduct: (e: React.ChangeEvent<HTMLInputElement>) => void
     handleDecrementExtra: ({ Adicionales }: { Adicionales: any }) => void
+    handleSetExtraQuantity: (exPid: string | number, quantity: number) => void
     handleRemoveExtra: (arg: { Adicionales?: any; exPid?: string | number } | string | number) => void
     setTotalProductPrice: (n: number) => void
     setInputValue: (s: string) => void

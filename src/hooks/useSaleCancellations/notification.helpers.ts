@@ -1,8 +1,8 @@
-import type { ApolloError } from '@apollo/client'
 import type {
   SaleCancellationAction,
   SaleCancellationView
 } from './types'
+import type { ApolloError } from '@apollo/client'
 
 /** Notification colors follow the project's existing sendNotification contract. */
 export type CancellationToast = {
@@ -26,10 +26,22 @@ const KNOWN_CODES: Record<string, string> = {
   REFUND_CASH_OPERATOR: 'La devolución debe realizarla el responsable de la caja.',
   REFUND_CASH_NOT_REPRESENTABLE: 'El importe no es representable según la configuración de efectivo.',
   REFUND_PAYMENT_UNSUPPORTED: 'La venta no tiene un único pago original verificable.',
-  CANCELLATION_REFUND_LINK_PENDING: 'La operación está pendiente de vinculación. Consulta la conciliación antes de repetir.'
+  CANCELLATION_REFUND_LINK_PENDING: 'La operación está pendiente de vinculación. Consulta la conciliación antes de repetir.',
+  CANCELLATION_PHASE_CONFLICT: 'La cancelación cambió de estado. Actualiza la venta antes de continuar.',
+  CANCELLATION_PROVIDER_SAME_ACTOR: 'Quien confirmó la devolución no puede verificar su liquidación. Pide a otra persona que la concilie.',
+  CANCELLATION_PROVIDER_AMOUNT_MISMATCH: 'El importe liquidado por el proveedor no coincide con la devolución.',
+  CANCELLATION_PROVIDER_ALREADY_VERIFIED: 'La liquidación ya fue verificada con otra referencia.',
+  CANCELLATION_PROVIDER_NOT_CONFIRMED: 'Primero debe confirmarse la devolución con el comprobante del operador.',
+  CANCELLATION_CREDIT_NOTE_NOT_DUE: 'La nota crédito se registra cuando la cancelación está cerrada financieramente.',
+  CANCELLATION_CREDIT_NOTE_ALREADY_ISSUED: 'La cancelación ya tiene otra nota crédito registrada.',
+  CANCELLATION_ALREADY_REQUESTED: 'Ya existe una cancelación de esta venta. Resuélvela antes de iniciar otra.',
+  CANCELLATION_INVALID_INPUT: 'Revisa los datos: hay un campo obligatorio vacío o una fecha inválida.'
 }
 
-/** GraphQL errors may contain an application code in extensions.code. */
+/**
+ * GraphQL errors may contain an application code in extensions.code.
+ * @param error
+ */
 export function cancellationErrorDescription(error: unknown): string {
   const e = error as Partial<ApolloError> | undefined
   const graphql = e?.graphQLErrors?.[0]
@@ -39,20 +51,24 @@ export function cancellationErrorDescription(error: unknown): string {
   return 'No fue posible completar la operación. Consulta su estado antes de intentar nuevamente.'
 }
 
-/** Never advertise bank confirmation based only on an operator's attestation. */
+/**
+ * Never advertise bank confirmation based only on an operator's attestation.
+ * @param view
+ * @param action
+ */
 export function notificationForCancellation(view: SaleCancellationView, action: SaleCancellationAction): CancellationToast {
-  if (action === 'requestManualReview') return {
+  if (action === 'requestManualReview') {return {
     title: 'Conciliación solicitada',
     description: 'El caso quedó registrado para revisión. No se movió dinero ni inventario.',
     backgroundColor: 'info'
-  }
-  if (action === 'cancelUnpaid') return view.cancellationStatus === 'ORDER_REJECTED' ? {
+  }}
+  if (action === 'cancelUnpaid') {return view.cancellationStatus === 'ORDER_REJECTED' ? {
     title: 'Pedido rechazado',
     description: 'El pedido sin cobro fue rechazado. No se registró devolución de dinero.',
     backgroundColor: 'success'
   } : {
     title: 'Revisar pedido', description: 'La operación no pudo verificarse como rechazada.', backgroundColor: 'warning'
-  }
+  }}
   if (action === 'recoverStuck') {
     return view.operationPhase === 'WITHDRAWN' ? {
       title: 'Cancelación descartada',
@@ -64,33 +80,47 @@ export function notificationForCancellation(view: SaleCancellationView, action: 
       backgroundColor: 'success'
     }
   }
-  if (action === 'withdrawPending') return view.operationPhase === 'WITHDRAWN' ? {
+  if (action === 'verifyProvider') {return view.operationPhase === 'PROVIDER_VERIFIED' ? {
+    title: 'Liquidación conciliada',
+    description: 'La devolución quedó conciliada con el proveedor. Falta registrar la nota crédito.',
+    backgroundColor: 'success'
+  } : {
+    title: 'Revisar conciliación', description: 'La operación no quedó verificada. Consulta su estado.', backgroundColor: 'warning'
+  }}
+  if (action === 'registerCreditNote') {return view.fiscalStatus === 'CREDIT_NOTE_ISSUED' ? {
+    title: 'Nota crédito registrada',
+    description: 'La cancelación quedó cerrada contable y fiscalmente.',
+    backgroundColor: 'success'
+  } : {
+    title: 'Revisar nota crédito', description: 'No se pudo confirmar el registro. Consulta su estado.', backgroundColor: 'warning'
+  }}
+  if (action === 'withdrawPending') {return view.operationPhase === 'WITHDRAWN' ? {
     title: 'Solicitud retirada',
     description: 'Se retiró la devolución pendiente. Una devolución ya pagada no puede retirarse.',
     backgroundColor: 'success'
   } : {
     title: 'Revisar solicitud', description: 'Consulta el estado actual de la devolución.', backgroundColor: 'warning'
-  }
-  if (view.operationPhase === 'PENDING_EXTERNAL' || view.cancellationStatus === 'PENDING_EXTERNAL') return {
+  }}
+  if (view.operationPhase === 'PENDING_EXTERNAL' || view.cancellationStatus === 'PENDING_EXTERNAL') {return {
     title: 'Cancelación pendiente',
     description: 'La devolución externa está solicitada, pero aún no se ha confirmado. No hay salida de efectivo.',
     backgroundColor: 'warning'
-  }
-  if (view.operationPhase === 'OPERATOR_CONFIRMED') return {
+  }}
+  if (view.operationPhase === 'OPERATOR_CONFIRMED') {return {
     title: 'Confirmación registrada',
     description: 'Existe constancia del operador, pero no es verificación bancaria. La conciliación externa sigue pendiente.',
     backgroundColor: 'warning'
-  }
-  if (view.operationPhase === 'RECORDED_CASH' && view.cashVerified && view.verified) return {
+  }}
+  if (view.operationPhase === 'RECORDED_CASH' && view.cashVerified && view.verified) {return {
     title: 'Cancelación en efectivo registrada',
     description: 'La devolución quedó registrada y conciliada internamente en la caja. Revisa el movimiento y kardex.',
     backgroundColor: 'success'
-  }
-  if (view.operationPhase === 'NEEDS_REVIEW' || view.operationPhase === 'RECOVERY_REQUIRED' || !view.verified) return {
+  }}
+  if (view.operationPhase === 'NEEDS_REVIEW' || view.operationPhase === 'RECOVERY_REQUIRED' || !view.verified) {return {
     title: 'Operación registrada para revisión',
     description: 'El servidor devolvió una operación, pero su conciliación aún necesita verificarse. No repitas el pago.',
     backgroundColor: 'warning'
-  }
+  }}
   return {
     title: 'Estado de cancelación actualizado',
     description: 'Consulta los movimientos y el saldo neto antes de considerarla finalizada.',
@@ -98,7 +128,10 @@ export function notificationForCancellation(view: SaleCancellationView, action: 
   }
 }
 
-/** Amount strings stay exact: avoid floats for real money. */
+/**
+ * Amount strings stay exact: avoid floats for real money.
+ * @param raw
+ */
 export function formatCancellationMinorCOP(raw: string | null | undefined): string {
   if (typeof raw !== 'string' || !/^-?(0|[1-9]\d*)$/.test(raw)) return '—'
   const minor = BigInt(raw)

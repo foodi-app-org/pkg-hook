@@ -10,6 +10,8 @@ import { CREATE_SHOPPING_CARD, GET_ALL_SHOPPING_CARD } from '../queries'
 import { useGetCart } from '../useGetCart'
 
 import {
+  cartLinePriceIssue,
+  exactLineAmount,
   filterDataOptional,
   filterExtra,
   validateExtraProducts,
@@ -231,7 +233,12 @@ export const useCart = ({
         if (exPid === producto.exPid) {
           const { quantity = 0, extraPrice = 0 } = producto
           const newQuantity = quantity + 1
-          const newExtraPrice = extraPrice * newQuantity
+          const newExtraPrice = exactLineAmount(extraPrice, newQuantity)
+          // R9.09: precio inválido → aviso con el nombre y el extra no cambia (nunca NaN).
+          if (newExtraPrice === null) {
+            setAlertBox({ message: `El precio de "${producto.extraName ?? 'el adicional'}" no es válido.` })
+            return producto
+          }
 
           return {
             ...producto,
@@ -264,7 +271,11 @@ export const useCart = ({
         if (exPid === producto.exPid) {
           const { quantity = 0, extraPrice = 0 } = producto
           const newQuantity = Math.max(quantity - 1, 0)
-          const newExtraPrice = newQuantity === 0 ? extraPrice : extraPrice * newQuantity
+          const newExtraPrice = newQuantity === 0 ? extraPrice : exactLineAmount(extraPrice, newQuantity)
+          if (newExtraPrice === null) {
+            setAlertBox({ message: `El precio de "${producto.extraName ?? 'el adicional'}" no es válido.` })
+            return producto
+          }
 
           return {
             ...producto,
@@ -292,7 +303,7 @@ export const useCart = ({
       return 0
     }
 
-    const price = Number.parseFloat(ProPrice as string)
+    const price = Number(ProPrice)
     const numericQuantity = Number.parseInt(quantity as string, 10)
 
     if (Number.isNaN(price) || Number.isNaN(numericQuantity)) {
@@ -303,7 +314,9 @@ export const useCart = ({
       return price
     }
 
-    const totalPrice = Math.abs(numericQuantity * price)
+    const totalPrice = exactLineAmount(price, numericQuantity)
+    // R9.09: precio no representable (p. ej. Infinity) → 0 como el guard de NaN de arriba, nunca NaN.
+    if (totalPrice === null) return 0
     return numberFormat(totalPrice)
   }, [dataOneProduct])
 
@@ -339,6 +352,12 @@ export const useCart = ({
     if (!food) return
     const idStore = (food as any)?.getStore?.idStore
     if (!idStore) {
+      return
+    }
+    // H11: un precio no representable no se agrega como 0: se avisa con el nombre y no se envía.
+    const priceIssue = cartLinePriceIssue({ name: food.pName, price: food.ProPrice, quantity, extras: filterExtra(dataExtra) })
+    if (priceIssue) {
+      setAlertBox({ message: priceIssue })
       return
     }
     setLoadingButton(true)

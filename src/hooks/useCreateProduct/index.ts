@@ -1,8 +1,7 @@
 import { useApolloClient, useMutation } from '@apollo/client'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { GET_ALL_CATEGORIES_WITH_PRODUCT } from '../useCatWithProduct/queries'
-import { useLocalStorage } from '../useLocalSorage'
 import {
   GET_ALL_PRODUCT_STORE,
   UPDATE_PRODUCT_FOOD
@@ -11,6 +10,7 @@ import { useTagsProducts } from '../useProductsFood/usetagsProducts'
 import { useSetImageProducts } from '../useSetImageProducts'
 import { useStore } from '../useStore'
 import { useRegisterTagToProduct } from '../useTagProducts'
+import { buildProductTaxInput } from '../useTaxes/helpers'
 
 // import { getCatProductsWithProduct } from './helpers/manageCacheDataCatProduct'
 import { useEditImageProduct } from './helpers/useEditImageProduct'
@@ -34,6 +34,8 @@ type UseCreateProductProps = {
    * duplicar la lógica de creación. En el catálogo normal se omite.
    */
   onProductCreated?: (product: Record<string, any>) => void
+  /** Cantidad inicial segura para contextos que crean el producto para una compra. */
+  initialStock?: number
 }
 
 
@@ -63,7 +65,8 @@ export const useCreateProduct = ({
   setAlertBox = () => {},
   sendNotification = () => {},
   initialBarcode = '',
-  onProductCreated
+  onProductCreated,
+  initialStock = 1
 }: UseCreateProductProps) => {
   const [errors, setErrors] = useState<{
     names: boolean
@@ -107,7 +110,13 @@ export const useCreateProduct = ({
 
   const [updateImageProducts] = useSetImageProducts()
 
-  const [names, setName] = useLocalStorage('productName', '')
+  // El nombre vive solo en memoria: el formulario abre vacío. Al volver a Detalles de un
+  // producto ya creado lo repone `hydrateProductForm` con el dato del backend.
+  const [names, setName] = useState('')
+  useEffect(() => {
+    // Limpia el borrador que versiones anteriores dejaban en localStorage.
+    try { window.localStorage.removeItem('productName') } catch { /* almacenamiento no disponible */ }
+  }, [])
   const [showMore, setShowMore] = useState(50)
   const [search, setSearch] = useState('')
   const [active, setActive] = useState(STEPS.PRODUCT)
@@ -142,7 +151,7 @@ export const useCreateProduct = ({
   const notifiedCreatedRef = useRef<Set<string>>(new Set())
 
   // Stock
-  const [stock, setStock] = useState(1)
+  const [stock, setStock] = useState(Math.max(0, Math.trunc(initialStock)))
 
   // El manejo de stock está habilitado por defecto
   const [checkStock, setCheckStock] = useState(true)
@@ -556,7 +565,8 @@ export const useCreateProduct = ({
         ProDescuento,
         ValueDelivery: check?.desc ? 0 : ValueDelivery,
         ProDescription,
-        pName: names,
+        // Sin espacios en los extremos ni repetidos: así se guarda y se busca.
+        pName: `${names ?? ''}`.replace(/\s+/g, ' ').trim(),
         manageStock: checkStock,
         ...(manualSku ? { pCode: manualSku } : {}),
         carProId,
@@ -575,7 +585,10 @@ export const useCreateProduct = ({
 
         // Enviar el código de barras solo si el usuario lo ingresó; si va vacío
         // el backend genera un EAN-13 válido automáticamente.
-        ...(ProBarCode ? { ProBarCode: `${ProBarCode}` } : {})
+        ...(`${ProBarCode ?? ''}`.trim() ? { ProBarCode: `${ProBarCode}`.trim() } : {}),
+
+        // Impuesto: null = hereda la categoría / "precio incluye" de la tienda.
+        ...buildProductTaxInput(values)
       }
 
       const response = await updateProductFoods({
@@ -608,19 +621,30 @@ export const useCreateProduct = ({
         data: productData
       } = dataResponse
 
-      const { pId } = productData
+      const pId = productData?.pId
 
       if (success) {
+        setPid(pId ?? null)
         // Asociamos el tag seleccionado al producto recién creado. El tag ya
         // existe (lo trae la lista de tags guardados), así que solo enlazamos su
         // tgId al producto; el backend actualiza la FK tgId del producto y el
         // campo getOneTags del producto pasa a devolver ese tag.
         const selectedTagId = tags?.id
         if (selectedTagId && pId) {
-          await handleRegisterTagToProduct({
-            pId,
-            tgId: selectedTagId
-          })
+          // El producto ya existe: un fallo al asociar la etiqueta no debe
+          // impedir que onProductCreated notifique la creación.
+          try {
+            await handleRegisterTagToProduct({
+              pId,
+              tgId: selectedTagId
+            })
+          } catch {
+            sendNotification?.({
+              backgroundColor: 'warning',
+              title: 'El producto se creó sin etiqueta',
+              description: 'No se pudo asociar la etiqueta. Asígnala al editar el producto.'
+            })
+          }
         }
 
         // Inyecta el producto recién creado en la caché de Apollo para que
@@ -629,8 +653,8 @@ export const useCreateProduct = ({
         const createdProduct = injectNewProductIntoCache({
           productData,
           formValues: {
-            ProPrice: check?.desc ? 0 : ProPrice,
-            ProDescuento: check?.desc ? 0 : ProDescuento,
+            ProPrice,
+            ProDescuento,
             ValueDelivery: check?.desc ? 0 : ValueDelivery,
             ProDescription,
             ProWeight,
@@ -695,10 +719,6 @@ export const useCreateProduct = ({
         }
       }
 
-      setPid(
-        response?.data?.updateProductFoods?.data?.pId ?? null
-      )
-
       // eslint-disable-next-line
       return response
 
@@ -730,6 +750,69 @@ export const useCreateProduct = ({
         }))
       }
     }
+  }
+
+  /**
+   * Deja el formulario como recién abierto: sin producto, valores, tags ni errores.
+   * Se usa al terminar («crear otro producto») y al descartar el flujo.
+   */
+  const resetProductForm = () => {
+    setValues({
+      ProPrice: 0,
+      ProDescuento: 0,
+      ProDescription: '',
+      ProWeight: '',
+      ProHeight: '',
+      ValueDelivery: 0,
+      carProId: '',
+      ProBarCode: ''
+    })
+    setName('')
+    setPid(null)
+    setStock(Math.max(0, Math.trunc(initialStock)))
+    setCheckStock(true)
+    setCheck({ availability: true, noAvailability: false, desc: false, freeShipping: false })
+    setErrors({
+      names: false,
+      ProPrice: false,
+      ProDescuento: false,
+      ProDescription: false,
+      ProWeight: false,
+      ProHeight: false,
+      ValueDelivery: false
+    })
+    setPreviewImg(initialState)
+    setTags([])
+    setActive(STEPS.PRODUCT)
+  }
+
+  /**
+   * Sincroniza el formulario con el producto guardado en el backend (fuente de
+   * verdad): códigos generados, montos normalizados e inventario.
+   * @param product - Producto devuelto por el backend.
+   */
+  const hydrateProductForm = (product: Record<string, any> | null | undefined) => {
+    if (!product?.pId) return
+    setPid(String(product.pId))
+    setName(`${product.pName ?? ''}`)
+    setValues(prev => ({
+      ...prev,
+      ProPrice: Number(product.ProPrice ?? 0) || 0,
+      ProDescuento: Number(product.ProDescuento ?? 0) || 0,
+      ValueDelivery: Number(product.ValueDelivery ?? 0) || 0,
+      ProDescription: `${product.ProDescription ?? ''}`,
+      carProId: `${product.carProId ?? ''}`,
+      ProBarCode: `${product.ProBarCode ?? ''}`,
+      pCode: `${product.pCode ?? ''}`,
+      // Solo si el backend los devolvió: una consulta sin estos campos no debe borrarlos.
+      ...(product.minStock !== undefined ? { minStock: Number(product.minStock ?? 0) || 0 } : {}),
+      ...(product.maxStock !== undefined ? { maxStock: product.maxStock === null ? null : Number(product.maxStock) } : {}),
+      taxCode: product.taxCode ?? '',
+      priceIncludesTax: product.priceIncludesTax ?? null
+    }))
+    setStock(Number(product.stock ?? 0) || 0)
+    setCheckStock(product.manageStock !== false)
+    setCheck(prev => ({ ...prev, desc: Number(product.ProDelivery ?? 0) === 1 }))
   }
 
   return {
@@ -768,6 +851,8 @@ export const useCreateProduct = ({
     setErrors,
     setCheck,
     handleRegister,
+    resetProductForm,
+    hydrateProductForm,
     setActive,
     STEPS,
     handleRegisterTags,

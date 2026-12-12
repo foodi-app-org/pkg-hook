@@ -189,9 +189,9 @@ export const useAccessRealtime = ({
 }
 
 export const useMyAccessStatus = ({ skip = false }: { skip?: boolean } = {}) => {
-  const { data, loading, refetch } = useQuery<{ myAccessStatus: string }>(GET_MY_ACCESS_STATUS, {
+  const { data, loading, error, refetch } = useQuery<{ myAccessStatus: string }>(GET_MY_ACCESS_STATUS, {
     skip,
     fetchPolicy: 'network-only'
   })
-  return { status: data?.myAccessStatus ?? null, loading, refetch }
+  return { status: data?.myAccessStatus ?? null, loading, error, refetch }
 }

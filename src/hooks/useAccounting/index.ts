@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { useQuery } from '@apollo/client'
+import { useMutation, useQuery } from '@apollo/client'
 
 import * as Q from './queries'
 import type {
@@ -17,6 +17,11 @@ const options = { fetchPolicy: 'cache-and-network' as const, notifyOnNetworkStat
 
 export const useAccountingAccounts = (enabled = true) =>
   useQuery<{ accountingAccounts: AccountingAccount[] }>(Q.ACCOUNTING_ACCOUNTS, { ...options, skip: !enabled })
+
+/** R7.10: edita el mapeo concepto → cuenta; devuelve el plan de cuentas actualizado. */
+export const useUpdateAccountingMapping = () =>
+  useMutation<{ updateAccountingMapping: AccountingAccount[] }, { input: { concept: string, accountId: string, reason: string } }>(
+    Q.UPDATE_ACCOUNTING_MAPPING, { refetchQueries: [{ query: Q.ACCOUNTING_ACCOUNTS }] })
 
 export const useTrialBalance = (range: AccountingRange, enabled = true) =>
   useQuery<{ trialBalance: TrialBalance }>(Q.TRIAL_BALANCE, { ...options, variables: range, skip: !enabled })

@@ -21,7 +21,9 @@ export enum SalesActionTypes {
     PAYMENT_METHOD = 'PAYMENT_METHOD',
     APPLY_DISCOUNT = 'APPLY_DISCOUNT',
     RESTORE_PENDING_ORDER = 'RESTORE_PENDING_ORDER',
-    ADJUST_LINE_QUANTITY = 'ADJUST_LINE_QUANTITY'
+    ADJUST_LINE_QUANTITY = 'ADJUST_LINE_QUANTITY',
+    /** H7: impuesto efectivo refrescado tras un `pricing.mismatch`. */
+    REFRESH_TAX_FIELDS = 'REFRESH_TAX_FIELDS'
     
 }
 

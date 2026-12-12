@@ -31,7 +31,7 @@ describe('financial cache refresh', () => {
     const client = { refetchQueries: jest.fn(async () => []) }
     await refreshFinancialViews(client as never)
     expect(client.refetchQueries).toHaveBeenCalledWith({ include: [...FINANCIAL_QUERY_NAMES] })
-    expect(FINANCIAL_QUERY_NAMES).toEqual(expect.arrayContaining(['getTodaySales', 'GetSalesIndicators', 'GetFinancialActivity', 'getOneSalesStore']))
+    expect(FINANCIAL_QUERY_NAMES).toEqual(expect.arrayContaining(['getTodaySales', 'GetSalesIndicators', 'GetFinancialActivity', 'getOneSalesStore', 'getSalesStoreBoard']))
 
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
     const failing = { refetchQueries: jest.fn(async () => { throw new Error('offline') }) }

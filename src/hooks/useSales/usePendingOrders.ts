@@ -1,4 +1,5 @@
 import { useApolloClient, useMutation, useQuery } from '@apollo/client'
+import { formatMinor, productMinor } from 'exact-cart-totals'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import {
@@ -142,7 +143,8 @@ const toInput = (order: Pick<PendingOrder, 'id' | 'ticket' | 'reference' | 'tota
     customerDocument: order.customer?.document ?? null,
     itemsSummary: order.products.map(product => product?.pName ?? '').filter(Boolean).join(', ').slice(0, 500),
     itemCount: order.products.length,
-    total: toMoney(order.total).toFixed(2),
+    // R9.09 (MON-3): decimal canónico con el motor (HALF_UP al centavo), no toFixed.
+    total: formatMinor(productMinor(toMoney(order.total), 1, 'half-up', 'pendingOrder.total')),
     snapshot: JSON.stringify(snapshot),
     // Concurrencia optimista: si otro dispositivo la cambió, el servidor responde CONFLICT.
     ...(typeof order.version === 'number' ? { expectedVersion: order.version } : {})

@@ -43,74 +43,6 @@ export const GET_ALL_COUNT_SALES = gql`
     getTodaySales
   }
 `
-export const GET_ALL_SALES_STATISTICS = gql`
-  query getAllSalesStoreStatistic(
-    $idStore: ID
-    $search: String
-    $min: Int
-    $max: Int
-    $fromDate: DateTime
-    $toDate: DateTime
-  ) {
-    getAllSalesStoreStatistic(
-      idStore: $idStore
-      search: $search
-      min: $min
-      max: $max
-      toDate: $toDate
-      fromDate: $fromDate
-    ) {
-      pdpId
-      idStore
-      pCodeRef
-      payId
-      pPRecoger
-      totalProductsPrice
-      discountType
-      discountValue
-      discountAmount
-      netTotal
-      pSState
-      pDatCre
-      locationUser
-      pDatMod
-      getAllPedidoStore {
-        pdpId
-        pId
-        idStore
-        ShoppingCard
-        pCodeRef
-        pPStateP
-        payId
-        pPRecoger
-        pDatCre
-        pDatMod
-        getAllShoppingCard {
-          ShoppingCard
-          comments
-          cantProducts
-          pId
-          productFood {
-            pId
-            carProId
-            colorId
-            idStore
-            pName
-            ProPrice
-            ProDescuento
-            ProDescription
-            ValueDelivery
-            ProImage
-            ProStar
-            pState
-            pDatCre
-            pDatMod
-          }
-        }
-      }
-    }
-  }
-`
 
 export const CREATE_CLIENTS = gql`
   mutation createClients($input: IClients) {
@@ -270,6 +202,11 @@ export const GET_ONE_SALE = gql`
         valueDelivery
         tip
         unidProducts
+        taxEngineVersion
+        taxIncludedTotal
+        taxAddedTotal
+        taxDeliveryTotal
+        taxSummary { taxCode taxKind rate base tax lineCount }
 
         createdAt
         updatedAt
@@ -310,6 +247,8 @@ export const GET_ONE_SALE = gql`
           valid
           issues
           breakdownVerified
+          # TAX-3.4: totales fiscales persistidos (null sin snapshot).
+          tax { engineVersion includedTotal addedTotal exact { includedTotal addedTotal } }
           currency
 
           gross
@@ -365,6 +304,11 @@ export const GET_ONE_SALE = gql`
             courtesyAmount
             discountableSubtotal
             protectedExtras
+            taxIncluded
+            taxAdded
+            taxTotal
+            taxBase
+            taxBorneByMerchant
             productNet
             extraNet
             discountAmount
@@ -422,12 +366,15 @@ export const GET_ONE_SALE = gql`
               extrasNet
               netTotal
 
+              # TAX-3.4: snapshot fiscal de la línea.
+              tax { code kind rate base amount included }
               extras {
                 id
                 quantity
                 gross
                 discountAmount
                 net
+                tax { code kind rate base amount included }
               }
             }
           }
@@ -482,6 +429,8 @@ export const GET_ONE_SALE = gql`
 
           products {
             pId
+            catalogProductId
+            catalogState
             free
             carProId
             sizeId
@@ -526,6 +475,7 @@ export const GET_ONE_SALE = gql`
             ExtProductFoodOptional {
               pId
               opExPid
+              catalogOptionalId
               OptionalProName
               state
               code
@@ -540,15 +490,19 @@ export const GET_ONE_SALE = gql`
                 opExPid
                 idStore
                 opSubExPid
+                catalogSubOptionalId
                 OptionalSubProName
                 exCodeOptionExtra
                 exCode
                 state
+                check
               }
             }
 
             ExtProductFoodsAll {
               pId
+              catalogExtraId
+              extraImage
               exPid
               exState
               extraName
@@ -660,6 +614,7 @@ mutation registerSalesStore(
   $pickUp: Int
   $totalProductsPrice: Float
   $valueDelivery: Float
+  $tip: Float
   $idSubArray: IID_SUB_ITEMS
 ) {
   registerSalesStore(
@@ -677,6 +632,7 @@ mutation registerSalesStore(
     pickUp: $pickUp
     totalProductsPrice: $totalProductsPrice
     valueDelivery: $valueDelivery
+    tip: $tip
     idSubArray: $idSubArray
   ) {
     success

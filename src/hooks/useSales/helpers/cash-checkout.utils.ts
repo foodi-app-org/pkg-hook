@@ -10,6 +10,8 @@ export interface CashCheckoutInfo {
   receivedText: string
   subtotal: number
   delivery: number
+  /** Propina voluntaria (Ley 1935): fuera de la base, suma al total a cobrar. */
+  tip: number
   total: number
   received: number | null
   /** Efectivo físico a cobrar: igual a total salvo redondeo aceptado por el cajero. */
@@ -25,6 +27,7 @@ export interface CashCheckoutInfo {
 }
 
 const MONEY_SCALE = 100
+export const TIP_ABOVE_SALE = 'La propina no puede superar el valor de la venta.'
 // Preserve the previous business limit on change, independently of GraphQL Float.
 const MAX_CHANGE_CENTS = 2147483647 * MONEY_SCALE
 const LOCAL_MONEY = /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/
@@ -68,6 +71,8 @@ export function calculateCashCheckout(input: {
   kind: CashPaymentKind
   subtotal: unknown
   delivery: unknown
+  /** Propina voluntaria; vacía = 0. */
+  tip?: unknown
   receivedText: string
   hasItems: boolean
   receivedMode?: CashReceivedMode
@@ -78,10 +83,11 @@ export function calculateCashCheckout(input: {
 }): CashCheckoutInfo {
   const subtotal = parseCopCents(input.subtotal, false, true)
   const delivery = parseCopCents(input.delivery, true, true)
+  const tip = parseCopCents(input.tip, true, true)
   const cash = input.kind === 'cash'
   let totalCents: number | null = null
-  if (subtotal !== null && delivery !== null) {
-    try { const units = BigInt(subtotal) + BigInt(delivery); moneyNumber(units); totalCents = Number(units) } catch { /* fail closed */ }
+  if (subtotal !== null && delivery !== null && tip !== null) {
+    try { const units = BigInt(subtotal) + BigInt(delivery) + BigInt(tip); moneyNumber(units); totalCents = Number(units) } catch { /* fail closed */ }
   }
   const total = totalCents ?? 0
   const amountsValid = totalCents !== null && !input.integrityMessage
@@ -98,6 +104,7 @@ export function calculateCashCheckout(input: {
     receivedText: showCash ? receivedText : '',
     subtotal: input.hasItems ? moneyNumber(BigInt(subtotal ?? 0)) : 0,
     delivery: input.hasItems ? moneyNumber(BigInt(delivery ?? 0)) : 0,
+    tip: input.hasItems ? moneyNumber(BigInt(tip ?? 0)) : 0,
     total: input.hasItems && amountsValid ? moneyNumber(BigInt(total)) : 0,
     received: showCash && received !== null ? moneyNumber(BigInt(received)) : null,
     payable: input.hasItems && amountsValid ? moneyNumber(BigInt(payable)) : 0,
@@ -110,7 +117,7 @@ export function calculateCashCheckout(input: {
     amountsValid
   }
   if (!input.hasItems) result.message = 'Agrega al menos un producto.'
-  else if (!amountsValid) result.message = input.integrityMessage || 'Verifica el total y el costo del domicilio (máximo dos decimales).'
+  else if (!amountsValid) result.message = input.integrityMessage || 'Verifica el total, el domicilio y la propina (máximo dos decimales).'
   else if (input.kind === 'unknown') result.message = 'Selecciona un método de pago válido.'
   else if (!cash || total === 0) result.canSubmit = true
   else if (received === null) result.message = receivedText.trim()
@@ -126,6 +133,10 @@ export function calculateCashCheckout(input: {
   if (input.blockingMessage && input.hasItems && amountsValid) {
     result.canSubmit = false
     result.message = input.blockingMessage
+  } else if (input.hasItems && amountsValid && (tip ?? 0) > (subtotal ?? 0)) {
+    // Mismo tope que el back (propina ≤ neto de la venta).
+    result.canSubmit = false
+    result.message = TIP_ABOVE_SALE
   }
   return result
 }

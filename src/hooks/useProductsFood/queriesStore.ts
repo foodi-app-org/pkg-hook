@@ -160,6 +160,11 @@ query productFoodsAll(
       updatedAt
       ProDelivery
       ProVoltaje
+      # TAX-3: el POS resuelve el impuesto de la línea con la misma regla del back.
+      taxCode
+      priceIncludesTax
+      # H1: impuesto efectivo del back (categoría → actividad → tienda). D-13: source UNCLASSIFIED = sin clasificar.
+      taxPreview { code included source }
       pState
       feat {
         fId
@@ -670,6 +675,21 @@ export const GET_ONE_PRODUCTS_FOOD = gql`
       ProDelivery
       ProVoltaje
       vat
+      # Impuesto: null = hereda de la tienda. taxPreview es null con impuestos desactivados.
+      taxCode
+      priceIncludesTax
+      taxPreview {
+        code
+        label
+        rate
+        amountPerUnit
+        included
+        base
+        tax
+        warning
+        # D-13: UNCLASSIFIED = sin código en ningún nivel (el POS avisa)
+        source
+      }
       pState
       sTateLogistic
       createdAt

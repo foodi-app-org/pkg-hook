@@ -1,16 +1,16 @@
 import {gql} from '@apollo/client'
 const register=gql`fragment CashRegisterFields on CashRegisterView { id code name currency deviceId defaultFloatMinor minimumFloatMinor closingToleranceMinor blindCountRequired active revision policyVersion }`
 const session=gql`fragment CashSessionFields on CashSessionView { id registerId status currency openedAt businessDate openedBy openingMinor openingSource previousSessionId openingVarianceMinor version movementSequence blindCountRequired roundingUnitMinor roundingRule closingCountId expectedAtCountMinor countAtCloseMinor varianceMinor retainedMinor transferredMinor expectedBalanceMinor closedAt closedBy approvedBy closingDestination reason }`
-const movement=gql`fragment CashMovementFields on CashMovementView { id sessionId sequence type direction amountMinor reference reason createdAt actorId paymentId originalMovementId }`
+const movement=gql`fragment CashMovementFields on CashMovementView { id sessionId sequence type direction amountMinor reference reason createdAt actorId paymentId originalMovementId accountingConcept }`
 const count=gql`fragment CashCountFields on CashCountView { id sessionId phase attemptNumber countedMinor expectedMinor varianceMinor asOfSequence countedAt countedBy }`
-export const CASH_CONTEXT=gql`query CashManagementContext { cashManagementContext { allowSelfApproval storeId enabled canRead canManage canOpen canCollect canMove canClose canApprove canAudit actorId } }`
-export const CASH_REGISTERS=gql`query CashRegisters { getCashRegisters { ...CashRegisterFields } } ${register}`
+export const CASH_CONTEXT=gql`query CashManagementContext { cashManagementContext { allowSelfApproval isSuperAdmin storeId enabled canRead canManage canOpen canCollect canMove canClose canApprove canAudit actorId } }`
+export const CASH_REGISTERS=gql`query CashRegisters { getCashRegisters { ...CashRegisterFields availability } } ${register}`
 export const CURRENT_CASH_SESSION=gql`query CurrentCashSession($registerId:ID!) { getCurrentCashSession(registerId:$registerId) { ...CashSessionFields } } ${session}`
 export const CASH_SESSIONS=gql`query CashSessions($before:ID) { getCashSessions(before:$before) { ...CashSessionFields } } ${session}`
 export const CASH_SESSION=gql`query CashSession($id:ID!) { getCashSession(id:$id) { ...CashSessionFields } } ${session}`
 export const CASH_MOVEMENTS=gql`query CashMovements($sessionId:ID!,$after:Int) { getCashMovements(sessionId:$sessionId,after:$after) { ...CashMovementFields } } ${movement}`
 export const CASH_RECONCILIATION=gql`query CashReconciliation($sessionId:ID!) { getCashSessionReconciliation(sessionId:$sessionId) { session { ...CashSessionFields } reconstructedMinor projectionDriftMinor physicalRetainedMinor countsHistory { id attemptNumber phase countedMinor expectedMinor varianceMinor countedAt countedBy notes selected superseded } confirmedPayments roundingMinor paymentPostingVerification byPayment { kind appliedMinor settledMinor count } byType { type amountMinor } counts { ...CashCountFields } issues movementCount } } ${session} ${count}`
-export const FINANCIAL_PAYMENT_METHODS=gql`query FinancialPaymentMethods { getFinancialPaymentMethods { payId name financialKind state } }`
+export const FINANCIAL_PAYMENT_METHODS=gql`query FinancialPaymentMethods { getFinancialPaymentMethods { payId name description financialKind state } }`
 export const SALE_PAYMENT_EVIDENCE=gql`query SalePaymentEvidence($saleReference:String!) { getSalePaymentEvidence(saleReference:$saleReference) { id sessionId payId paymentKind methodNameSnapshot direction status confirmationSource amountAppliedMinor settlementAmountMinor cashTenderedMinor cashChangeMinor roundingDeltaMinor confirmedAt } }`
 export const SAVE_REGISTER=gql`mutation SaveRegister($input:CashRegisterInput!) { saveCashRegister(input:$input) { ...CashRegisterFields } } ${register}`
 export const OPEN_SESSION=gql`mutation OpenCashSession($input:OpenCashSessionInput!) { openCashSession(input:$input) { ...CashSessionFields } } ${session}`
