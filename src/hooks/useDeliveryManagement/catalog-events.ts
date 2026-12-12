@@ -1,3 +1,5 @@
+import { autoRefreshGate } from '../../utils/refreshGate'
+
 const EVENT = 'venty:delivery-catalog-changed'
 const CHANNEL = 'venty-delivery-catalog-v1'
 export function publishDeliveryCatalogChange(storeId: string): void {
@@ -21,6 +23,9 @@ export function subscribeDeliveryCatalog(storeId: string, refresh: () => void): 
       channel.onmessage = event => { if (event.data === storeId) refresh() }
     }
   } catch { channel?.close(); channel = undefined }
-  window.addEventListener('focus', refresh)
-  return () => { window.removeEventListener(EVENT, local); window.removeEventListener('focus', refresh); channel?.close() }
+  // Cambios publicados (misma ventana u otra pestaña) releen al instante; el foco, como mucho una vez
+  // cada AUTO_REFRESH_MIN_MS por tienda entre todos los suscriptores.
+  const onFocus = () => { if (autoRefreshGate.tryAcquire(`deliveryMethods:${storeId}`)) refresh() }
+  window.addEventListener('focus', onFocus)
+  return () => { window.removeEventListener(EVENT, local); window.removeEventListener('focus', onFocus); channel?.close() }
 }

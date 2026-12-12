@@ -69,7 +69,6 @@ import { COURTESY_FORBIDDEN_MESSAGE, discountPolicyViolation, type DiscountPolic
 import { initialStateSales, SalesActionTypes } from './helpers/constants'
 import { decrementExtra, removeExtra } from './helpers/extras.utils'
 import { filterChecked } from './helpers/filterChecked'
-import { filterProductsByCarProId } from './helpers/filterProductsByCarProId.utils'
 import { handleAddProduct } from './helpers/handleAddProduct.utils'
 import { findProductByBarcode, normalizeBarcode } from './helpers/resolveProductByBarcode.utils'
 import {
@@ -118,11 +117,13 @@ export const useSales = ({
   deliveryCheckoutEnabled = false,
   cashManagementEnabled = false,
   cashPollingEnabled = false,
+  productsPageSize = 100,
   discountPolicy
-}: UseSalesProps & { automaticCashChange?: boolean; deliveryCheckoutEnabled?: boolean; cashManagementEnabled?: boolean; cashPollingEnabled?: boolean; discountPolicy?: DiscountPolicy }) => {
+}: UseSalesProps & { automaticCashChange?: boolean; deliveryCheckoutEnabled?: boolean; cashManagementEnabled?: boolean; cashPollingEnabled?: boolean; productsPageSize?: number; discountPolicy?: DiscountPolicy }) => {
   const automaticCashChange = requestedAutomaticCashChange || deliveryCheckoutEnabled
   const keyToSaveData = String(process.env.NEXT_LOCAL_SALES_STORE)
-  const saveDataState = JSON.parse(Cookies.get(keyToSaveData) ?? '[]')
+  const savedSale = Cookies.get(keyToSaveData)
+  const saveDataState = useMemo(() => JSON.parse(savedSale ?? '[]'), [savedSale])
   const domain = getCurrentDomain()
   const { handleQuery } = useManageQueryParams()
 
@@ -138,7 +139,7 @@ export const useSales = ({
   const [categories, setCategories] = useState<CatProductWithProduct[]>([])
 
   useCatWithProduct({
-    max: Infinity,
+    includeProducts: false,
     callback: (data: GetCatProductsWithProductResponse) => {
 
       if (!data?.getCatProductsWithProduct?.catProductsWithProduct) {
@@ -153,7 +154,7 @@ export const useSales = ({
 
   const [currentPage, setCurrentPage] = useState<number>(1)
   const [totalProductPrice, setTotalProductPrice] = useState<number>(0)
-  const [showMore, setShowMore] = useState<number>(100)
+  const [showMore, setShowMore] = useState(productsPageSize)
   const [inputValue, setInputValue] = useState<string>('')
 
   const [print, setPrint] = useState<boolean>(false)
@@ -373,33 +374,41 @@ export const useSales = ({
   const lineTaxesOf = (products: unknown): CartLineTaxes =>
     withCartTaxes(Array.isArray(products) ? products : [], taxContextRef.current.profile, taxContextRef.current.categories).products.map(p => p.tax)
 
-  const [productsFood, {
+  const categoryIds = useMemo(() => {
+    const checked = filterChecked(categories)
+    const advanced = appliedFilters.categories ?? []
+    if (advanced.length === 0) return checked
+    if (checked.length === 0) return advanced
+
+    const advancedIds = new Set(advanced)
+    const matching = checked.filter(id => advancedIds.has(id))
+    // GraphQL interprets an empty category array as no filter.
+    return matching.length > 0 ? matching : null
+  }, [categories, appliedFilters.categories])
+
+  const [catalogProducts, {
     loading,
+    loadingWithoutData,
     fetchMore,
-    pagination,
-    refetch
+    pagination
   }] = useProductsFood({
-    search: search?.length >= 4 ? search : '',
-    gender: [],
-    desc: [],
-    categories: appliedFilters.categories ?? [],
-    toDate: valuesDates?.toDate,
-    fromDate: valuesDates?.fromDate,
+    search: search.length >= 4 ? search : '',
+    categories: categoryIds ?? [],
     max: showMore,
     min: 0,
+    page: currentPage,
+    skip: categoryIds === null,
     priceMin: appliedFilters.priceMin ?? null,
     priceMax: appliedFilters.priceMax ?? null,
-    orderBy: appliedFilters.orderBy ?? [],
+    orderBy: appliedFilters.orderBy,
     pState: appliedFilters.pState,
-    isShoppingCard: true,
     idStore: idStore ?? '',
-    dataSale: (Array.isArray(saveDataState?.PRODUCT) && saveDataState?.PRODUCT) ?? [],
-    callback: () => { return }
+    callback: () => undefined
   })
+  const productsFood = categoryIds === null ? [] : catalogProducts
 
   const handlePageChange = (pageNumber: number) => {
-    setCurrentPage(pageNumber)
-    refetch({ page: pageNumber })
+    if (Number.isInteger(pageNumber) && pageNumber > 0) setCurrentPage(pageNumber)
   }
 
   /**
@@ -426,14 +435,6 @@ export const useSales = ({
     }
     setAppliedFilters(next)
     setCurrentPage(1)
-    refetch({
-      page: 1,
-      categories: next.categories,
-      orderBy: next.orderBy,
-      priceMin: next.priceMin,
-      priceMax: next.priceMax,
-      pState: next.pState
-    })
   }
 
   /**
@@ -442,14 +443,6 @@ export const useSales = ({
   const handleClearFilters = () => {
     setAppliedFilters({})
     setCurrentPage(1)
-    refetch({
-      page: 1,
-      categories: [],
-      orderBy: [],
-      priceMin: null,
-      priceMax: null,
-      pState: undefined
-    })
   }
 
   /**
@@ -457,6 +450,7 @@ export const useSales = ({
    * @param {string} caId - Category ID to toggle.
    */
   const handleChangeCheck = (caId: string) => {
+    setCurrentPage(1)
     setCategories((prev) => {
       if (!prev || prev.length === 0) return prev
 
@@ -491,7 +485,10 @@ export const useSales = ({
   }
 
   const handleChangeFilter = (value: string): void => {
-    return setSearch(value)
+    const previous = search.length >= 4 ? search : ''
+    const next = value.length >= 4 ? value : ''
+    if (next !== previous) setCurrentPage(1)
+    setSearch(value)
   }
 
   const handleChange = (
@@ -1925,12 +1922,6 @@ export const useSales = ({
 
   const disabledModalItems = (dataOptional?.length > 0 || dataExtra?.length > 0) && !loadingExtProductFoodsSubOptionalAll && !loadingExtraProduct
 
-  // Obtener los carProIds de productos con checked en true
-  const carProIds = filterChecked(categories)
-
-  // Filtrar los productos de productsFood por los carProIds obtenidos
-  const filteredProducts = filterProductsByCarProId(productsFood, carProIds)
-
   // La reserva acompaña a la orden retomada hasta cobrarla o descartarla.
   const ownReservation = useMemo(() => reservationCredit(
     pendingOrders.find(order => order.id === activePendingOrderId && order.status === 'IN_PROGRESS')?.products
@@ -1940,7 +1931,7 @@ export const useSales = ({
   const allProducts = useMemo(() => {
     const cartMap = new Map(data?.PRODUCT?.map((item: any) => { return [String(item.pId), item] }))
 
-    return filteredProducts.map(product => {
+    return productsFood.map(product => {
       const cartItem = cartMap.get(String(product.pId))
       return {
         ...withOwnReservation(product, ownReservation),
@@ -1950,7 +1941,7 @@ export const useSales = ({
         oldQuantity: cartItem?.oldQuantity
       }
     })
-  }, [data.PRODUCT, filteredProducts, ownReservation])
+  }, [data.PRODUCT, productsFood, ownReservation])
 
 
 
@@ -2290,7 +2281,7 @@ export const useSales = ({
     dataOptional: dataOptional || [],
     dataExtra: dataExtra || [],
     fetchMore,
-    pagination,
+    pagination: categoryIds === null ? undefined : pagination,
     discountableSubtotal,
     tip,
     handleTipChange,
@@ -2299,7 +2290,8 @@ export const useSales = ({
     discountAmount: data.discountAmount ?? 0,
     datCat: categories,
     currentPage,
-    loadingProduct: loading,
+    // Skeleton solo sin datos: una página cacheada se pinta y revalida en segundo plano.
+    loadingProduct: loadingWithoutData,
     handleChangeCheck,
     errors,
     handleUpdateAllExtra,

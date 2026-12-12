@@ -1,5 +1,7 @@
 import { useQuery } from '@apollo/client'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+
+import { autoRefreshGate } from '../../utils/refreshGate'
 
 import { subscribeRefetchOnFocus, toTaxReportVariables } from './helpers'
 import { GET_STORE_TAX_PROFILE, GET_TAX_CATEGORIES, GET_TAX_REPORT, GET_UNCLASSIFIED_PRODUCTS } from './queries'
@@ -52,21 +54,36 @@ interface TaxQueryOptions {
   refetchOnFocus?: boolean
 }
 
-// R9.08: refetch al enfocar la ventana o al volver visible la pestaña.
-const useRefetchOnFocus = (enabled: boolean, refetch: () => Promise<unknown>) => {
+// R9.08: refetch al enfocar la ventana o al volver visible la pestaña, como mucho una vez cada
+// AUTO_REFRESH_MIN_MS por consulta entre todos los consumidores (foco y visibilitychange llegan juntos).
+const useRefetchOnFocus = (enabled: boolean, refetch: () => Promise<unknown>, gateKey: string) => {
   useEffect(() => {
     if (!enabled || typeof window === 'undefined' || typeof document === 'undefined') return undefined
-    return subscribeRefetchOnFocus({ window, document }, refetch)
-  }, [enabled, refetch])
+    return subscribeRefetchOnFocus({ window, document }, refetch, () => autoRefreshGate.tryAcquire(gateKey))
+  }, [enabled, refetch, gateKey])
 }
 
-// Catálogo fiscal con la tasa vigente hoy (R9.08: cache-and-network, no solo caché).
+/**
+ * Política al montar: revalida contra el servidor solo si nadie lo hizo hace menos de AUTO_REFRESH_MIN_MS;
+ * si no, sirve la caché (que la pantalla de configuración actualiza con refetchQueries al guardar).
+ * Sin caché, 'cache-first' también va a la red.
+ * @param gateKey clave de la consulta en autoRefreshGate.
+ * @param skip consulta omitida: no consume el turno de relectura.
+ * @returns política estable durante la vida del componente.
+ */
+const useMountFetchPolicy = (gateKey: string, skip: boolean) =>
+  useState<'cache-and-network' | 'cache-first'>(() =>
+    !skip && autoRefreshGate.tryAcquire(gateKey) ? 'cache-and-network' : 'cache-first'
+  )[0]
+
+// Catálogo fiscal con la tasa vigente hoy (R9.08: revalida al montar/enfocar, limitado por autoRefreshGate).
 export const useTaxCategories = ({ skip = false, refetchOnFocus = false }: TaxQueryOptions = {}) => {
+  const fetchPolicy = useMountFetchPolicy('taxCategories', skip)
   const { data, loading, error, refetch } = useQuery<{ taxCategories: TaxCategory[] }>(GET_TAX_CATEGORIES, {
     skip,
-    fetchPolicy: 'cache-and-network'
+    fetchPolicy
   })
-  useRefetchOnFocus(refetchOnFocus && !skip, refetch)
+  useRefetchOnFocus(refetchOnFocus && !skip, refetch, 'taxCategories')
   return { categories: data?.taxCategories ?? [], loading, error, refetch }
 }
 
@@ -74,9 +91,9 @@ export const useTaxCategories = ({ skip = false, refetchOnFocus = false }: TaxQu
 export const useStoreTaxProfile = ({ skip = false, refetchOnFocus = false }: TaxQueryOptions = {}) => {
   const { data, loading, error, refetch } = useQuery<{ storeTaxProfile: StoreTaxProfile | null }>(
     GET_STORE_TAX_PROFILE,
-    { skip, fetchPolicy: 'cache-and-network' }
+    { skip, fetchPolicy: useMountFetchPolicy('storeTaxProfile', skip) }
   )
-  useRefetchOnFocus(refetchOnFocus && !skip, refetch)
+  useRefetchOnFocus(refetchOnFocus && !skip, refetch, 'storeTaxProfile')
   return { profile: data?.storeTaxProfile ?? null, loading, error, refetch }
 }
 

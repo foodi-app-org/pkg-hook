@@ -1,4 +1,6 @@
 export interface ICatWithProduct {
+  /** Skip nested products when the caller only needs categories and their totals. */
+  includeProducts?: boolean
   max?: number
   min?: number
   search?: string | null
@@ -52,7 +54,7 @@ export interface CatProductWithProduct {
   ProDescription?: string | null
   createdAt: string
   updatedAt: string
-  productFoodsAll: ProductFood[]
+  productFoodsAll?: ProductFood[] | null
 }
 
 export interface ProductFood {
