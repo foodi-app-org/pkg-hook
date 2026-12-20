@@ -1,9 +1,6 @@
 {
   "dependencies": {
-    "@apollo/client": "^3.13.5",
-    "exact-cart-totals": "17.0.0",
     "file-saver": "2.0.5",
-    "graphql": "16.12.0",
     "js-cookie": "3.0.5",
     "lodash": "4.17.23",
     "qrcode": "1.5.4",
@@ -11,6 +8,7 @@
     "xlsx": "0.18.5"
   },
   "devDependencies": {
+    "@apollo/client": "3.13.5",
     "@babel/core": "7.29.0",
     "@babel/preset-env": "7.29.0",
     "@babel/preset-typescript": "7.28.5",
@@ -30,7 +28,9 @@
     "eslint-plugin-jsdoc": "62.5.0",
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-hooks": "7.0.1",
+    "exact-cart-totals": "17.0.0",
     "globals": "17.3.0",
+    "graphql": "16.12.0",
     "jest": "30.2.0",
     "ts-node": "10.9.2",
     "tsup": "8.5.1",
@@ -52,6 +52,8 @@
   "peerDependencies": {
     "@apollo/client": "^3.13.5",
     "@tanstack/react-query": "^5.0.0",
+    "exact-cart-totals": "^17.0.0",
+    "graphql": "^16.8.0",
     "next": "^14 || ^15",
     "react": "^18 || ^19",
     "react-dom": "^18 || ^19"
@@ -70,7 +72,7 @@
     "build:types": "tsc -p . --rootDir src --declaration --emitDeclarationOnly --noCheck --outDir dist"
   },
   "types": "dist/index.d.ts",
-  "version": "1.14.8",
+  "version": "1.14.9",
   "files": [
     "dist",
     "src",
