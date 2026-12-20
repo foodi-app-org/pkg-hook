@@ -22,6 +22,10 @@ export interface MoveOrderBoardInput {
   pCodeRef: string
   expectedStatusId: string
   toStatusId: string
+  /** Manual order: card right above the dropped one in the target column (null: first). */
+  abovePCodeRef?: string | null
+  /** Manual order: card right below (null: last). Both absent: by date. */
+  belowPCodeRef?: string | null
 }
 
 export interface MoveOrderBoardResponse {
@@ -60,7 +64,7 @@ export class OrderBoardMoveError extends Error {
 export const GET_ORDER_BOARD_COLUMNS = gql`
   query GetOrderBoardColumns {
     getOrderBoardColumns {
-      id kind title description color backgroundColor tone state acceptsDrop itemsDraggable category locked allowedTargets
+      id kind title description color backgroundColor tone state acceptsDrop itemsDraggable category locked allowedTargets sortMode
     }
   }
 `
@@ -82,6 +86,36 @@ export interface OrderBoardColumnRule {
   locked: boolean
   /** Internal columns reachable from this one; null means any (workflow off or financial column). */
   allowedTargets: string[] | null
+  /** MANUAL: cards keep the position people give them (unplaced ones by date); DATE: newest first, no reordering. */
+  sortMode: OrderBoardSortMode
+}
+
+export type OrderBoardSortMode = 'MANUAL' | 'DATE'
+
+const SET_ORDER_BOARD_COLUMN_SORT = gql`
+  mutation SetOrderBoardColumnSort($idStatus: ID!, $sortMode: OrderBoardSortMode!) {
+    setOrderBoardColumnSort(idStatus: $idStatus, sortMode: $sortMode) { success message code }
+  }
+`
+
+/**
+ * Order of a stage's board column (store setting; needs settings/update).
+ * @returns setColumnSort (throws OrderBoardMoveError with the server code) and mutation state.
+ */
+export function useSetOrderBoardColumnSort () {
+  const [mutate, mutation] = useMutation<{
+    setOrderBoardColumnSort: { success: boolean, message: string, code?: string | null }
+  }, { idStatus: string, sortMode: OrderBoardSortMode }>(SET_ORDER_BOARD_COLUMN_SORT)
+
+  const setColumnSort = async (idStatus: string, sortMode: OrderBoardSortMode): Promise<string> => {
+    const response = await mutate({ variables: { idStatus, sortMode } })
+    const result = response.data?.setOrderBoardColumnSort
+    if (!result) throw new Error('No se recibió respuesta del servidor.')
+    if (!result.success) throw new OrderBoardMoveError(result.message || 'No fue posible guardar el orden.', result.code ?? null)
+    return result.message
+  }
+
+  return { setColumnSort, loading: mutation.loading }
 }
 
 /**

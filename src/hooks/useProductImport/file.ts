@@ -269,7 +269,9 @@ export const PRODUCT_IMPORT_FIELDS: readonly ProductImportFieldDefinition[] = [
   { key: 'quantity', label: 'Cantidad', required: false },
   { key: 'supplier', label: 'Proveedor', required: false },
   { key: 'supplierSku', label: 'Referencia del proveedor', required: false },
-  { key: 'taxCode', label: 'Impuesto', required: false }
+  { key: 'taxCode', label: 'Impuesto de venta', required: false },
+  { key: 'purchaseTaxCode', label: 'IVA de compra', required: false },
+  { key: 'costIncludesTax', label: 'Costo incluye IVA', required: false }
 ]
 
 // Sin tildes ni mayúsculas; guiones, puntos y símbolos como espacio: «PRECIO_AL_PUBLICO» → «precio al publico».
@@ -280,7 +282,8 @@ export const normalizeHeader = (header: string): string =>
 const FIELD_SYNONYMS: Readonly<Record<ProductImportFieldKey, readonly string[]>> = {
   name: ['nombre', 'nombre del producto', 'nombre producto', 'producto', 'articulo', 'item', 'name', 'product', 'descripcion', 'description'],
   barcode: ['codigo de barras', 'codigo barras', 'codigo de barra', 'cod barras', 'ean', 'ean13', 'ean 13', 'upc', 'barcode', 'bar code', 'referencia', 'ref'],
-  sku: ['sku', 'codigo', 'codigo interno', 'codigo producto', 'codigo del producto', 'cod', 'code', 'plu'],
+  // «Referencia (SKU)» es el encabezado de la plantilla oficial (import-template.ts del servidor).
+  sku: ['referencia sku', 'sku', 'codigo', 'codigo interno', 'codigo producto', 'codigo del producto', 'cod', 'code', 'plu'],
   category: ['categoria', 'categoria del producto', 'categoria producto', 'category', 'linea', 'familia', 'grupo', 'departamento'],
   salePrice: ['precio de venta', 'precio venta', 'precio', 'pvp', 'precio al publico', 'precio publico', 'valor de venta', 'valor venta', 'sale price', 'price'],
   unitCost: ['costo', 'costo unitario', 'valor de compra', 'valor compra', 'precio de compra', 'precio compra', 'costo de compra', 'coste', 'cost', 'unit cost'],
@@ -288,7 +291,10 @@ const FIELD_SYNONYMS: Readonly<Record<ProductImportFieldKey, readonly string[]>>
   supplier: ['proveedor', 'nombre proveedor', 'nombre del proveedor', 'supplier', 'vendor'],
   supplierSku: ['referencia proveedor', 'referencia del proveedor', 'ref proveedor', 'codigo proveedor', 'codigo del proveedor', 'sku proveedor', 'supplier sku'],
   // La plantilla anterior trae «IMPUESTO (%)» (porcentaje informativo) y «CATEGORÍA IMPUESTO» (código): gana el código.
-  taxCode: ['categoria impuesto', 'categoria de impuesto', 'codigo impuesto', 'codigo de impuesto', 'tipo de impuesto', 'impuesto', 'iva', 'tax', 'tax code']
+  taxCode: ['categoria impuesto', 'categoria de impuesto', 'codigo impuesto', 'codigo de impuesto', 'tipo de impuesto', 'impuesto', 'impuesto de venta', 'iva', 'tax', 'tax code'],
+  // Solo encabezados explícitos de compra: «IVA» a secas sigue siendo el impuesto de venta (nunca se deriva uno del otro).
+  purchaseTaxCode: ['iva de compra', 'iva compra', 'impuesto de compra', 'impuesto compra', 'tarifa de compra', 'purchase tax'],
+  costIncludesTax: ['costo incluye iva', 'costo con iva', 'costo iva incluido', 'incluye iva', 'cost includes tax']
 }
 
 /** Campo del sistema por columna del archivo (mismo índice que `headers`); null = «No importar». */

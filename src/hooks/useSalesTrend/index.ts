@@ -45,6 +45,7 @@ const GET_SALES_TREND_METRICS = gql`
       totalOrders
       totalGrossOrders
       averageTicket
+      currentNetAverageTicket
       totalDiscounts
       totalTaxes
       totalTips
@@ -94,6 +95,7 @@ const GET_SALES_TREND = gql`
       totalOrders
       totalGrossOrders
       averageTicket
+      currentNetAverageTicket
       totalDiscounts
       totalTaxes
       totalTips

@@ -8,8 +8,15 @@ const ORDER_FIELDS = `
 const SUPPLIER_PRODUCT_FIELDS = 'id thirdPartyId supplierName unitType unitId unitName supplierSku purchaseUnit conversionFactor lastCost preferred updatedAt'
 
 export const GET_PURCHASE_ORDERS = gql`
-  query purchaseOrders($status: String, $thirdPartyId: ID, $limit: Int, $offset: Int) {
-    purchaseOrders(status: $status, thirdPartyId: $thirdPartyId, limit: $limit, offset: $offset) { success message code total items { ${ORDER_FIELDS} } }
+  query purchaseOrders($status: String, $thirdPartyId: ID, $search: String, $overdueOnly: Boolean, $limit: Int, $offset: Int) {
+    purchaseOrders(status: $status, thirdPartyId: $thirdPartyId, search: $search, overdueOnly: $overdueOnly, limit: $limit, offset: $offset) { success message code total items { ${ORDER_FIELDS} } }
+  }
+`
+export const GET_PURCHASE_ORDER_SUMMARY = gql`
+  query purchaseOrderSummary($thirdPartyId: ID, $search: String) {
+    purchaseOrderSummary(thirdPartyId: $thirdPartyId, search: $search) {
+      success message code summary { asOf total draft approved partiallyReceived received closed cancelled overdue }
+    }
   }
 `
 export const GET_PURCHASE_ORDER = gql`
@@ -21,9 +28,9 @@ export const GET_SUPPLIER_PRODUCTS = gql`
   }
 `
 export const GET_SUPPLIER_PRODUCT_CANDIDATES = gql`
-  query supplierProductCandidates($thirdPartyId: ID!, $search: String!, $mode: SupplierProductSearchMode!, $after: String) {
-    supplierProductCandidates(thirdPartyId: $thirdPartyId, search: $search, mode: $mode, after: $after) {
-      success message nextCursor items { id name sku barcode linked }
+  query supplierProductCandidates($thirdPartyId: ID!, $search: String!, $mode: SupplierProductSearchMode!, $after: String, $categoryId: ID) {
+    supplierProductCandidates(thirdPartyId: $thirdPartyId, search: $search, mode: $mode, after: $after, categoryId: $categoryId) {
+      success message nextCursor items { id name sku barcode linked image categoryId categoryName }
     }
   }
 `
@@ -55,6 +62,6 @@ export const REMOVE_SUPPLIER_PRODUCT = gql`
 
 export const GET_PURCHASE_TREND = gql`
  query purchaseTrend($from: String!, $to: String!, $thirdPartyId: ID) {
-  purchaseTrend(from: $from, to: $to, thirdPartyId: $thirdPartyId) { success message code total items { date purchases credits net } }
+  purchaseTrend(from: $from, to: $to, thirdPartyId: $thirdPartyId) { success message code total purchases credits items { date purchases credits net } }
  }
 `

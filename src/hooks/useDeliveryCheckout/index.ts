@@ -70,8 +70,8 @@ export function useDeliveryQuote(input: DeliveryInput|null, key: string) {
  */
 export function useDeliveryCheckout({storeId,enabled=true,net,hasItems,tip=0}:{storeId:string;enabled?:boolean;net:number;hasItems:boolean;tip?:number}) {
   const catalog=useDeliveryMethods(storeId,enabled)
-  const [selection,setSelection]=useState<{storeId:string;draft:DeliveryDraft;explicit:boolean}>({storeId:'',draft:blankDraft(),explicit:true})
-  const scoped=selection.storeId===storeId?selection:{storeId,draft:blankDraft(),explicit:true}
+  const [selection,setSelection]=useState<{storeId:string;draft:DeliveryDraft;explicit:boolean}>({storeId:'',draft:blankDraft(),explicit:false})
+  const scoped=selection.storeId===storeId?selection:{storeId,draft:blankDraft(),explicit:false}
   const defaultMethod=catalog.methods.find(m=>m.mode==='NONE')
   const draft=scoped.draft.methodId||scoped.explicit?scoped.draft:defaultMethod?draftFor(defaultMethod):scoped.draft
   const method=catalog.methods.find(m=>m.id===draft.methodId)

@@ -3,7 +3,9 @@ import { GraphQLError, print } from 'graphql'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 
-import { GET_REFUND_PREVIEW, getRefundFailure, REFUND_SIDE_QUERY_NAMES, refreshRefundSideViews, useSaleRefunds } from './index'
+import { FINANCIAL_QUERY_NAMES } from '../useFinancialIndicators/refresh'
+
+import { GET_PENDING_SALE_REFUNDS, GET_REFUND_PREVIEW, getRefundFailure, REFUND_SIDE_QUERY_NAMES, refreshRefundSideViews, usePendingSaleRefunds, useSaleRefunds } from './index'
 
 import type { FetchResult, Operation } from '@apollo/client'
 
@@ -142,5 +144,36 @@ describe('useSaleRefunds operations', () => {
   it('the preview query asks for returned, pending and blocked state', () => {
     const printed = print(GET_REFUND_PREVIEW)
     for (const field of ['returnedQuantity', 'pendingQuantity', 'blockedReason', 'remainingMinor', 'remainingRefundableMinor', 'restockBlockedReason', 'pendingRefundId']) expect(printed).toMatch(new RegExp(`\\b${field}\\b`))
+  })
+})
+
+describe('usePendingSaleRefunds (R-01)', () => {
+  const PENDING = { __typename: 'PendingSaleRefund', id: 'r9', saleId: 's9', saleReference: 'T-9', amountMinor: '2142000', reason: 'Cambio', requestedBy: 'u', requestedAt: '2026-04-01T05:01:00.000Z', ageDays: 2 }
+  const render = (enabled: boolean, cached: boolean) => {
+    const seen: Operation[] = []
+    const link = new ApolloLink(operation => new Observable(observer => { seen.push(operation); observer.next({ data: { getPendingSaleRefunds: [PENDING] } }); observer.complete() }))
+    const client = new ApolloClient({ link, cache: new InMemoryCache() })
+    if (cached) client.writeQuery({ query: GET_PENDING_SALE_REFUNDS, variables: { limit: 50 }, data: { getPendingSaleRefunds: [PENDING] } })
+    let hook: ReturnType<typeof usePendingSaleRefunds> | null = null
+    const Probe = () => { hook = usePendingSaleRefunds(50, enabled); return null }
+    renderToString(createElement(ApolloProvider, { client }, createElement(Probe)))
+    return { hook: hook as unknown as ReturnType<typeof usePendingSaleRefunds>, seen }
+  }
+
+  it('lists the pending refunds with amount in minor units and age', () => {
+    const { hook } = render(true, true)
+    expect(hook.pending).toEqual([expect.objectContaining({ saleReference: 'T-9', amountMinor: '2142000', ageDays: 2 })])
+  })
+
+  it('does not query without permission', async () => {
+    const { hook, seen } = render(false, false)
+    await flush()
+    expect(hook.pending).toEqual([])
+    expect(seen).toHaveLength(0)
+  })
+
+  it('is refreshed by every financial signal (another tab or session confirms or cancels)', () => {
+    expect(FINANCIAL_QUERY_NAMES).toContain('GetPendingSaleRefunds')
+    expect(print(GET_PENDING_SALE_REFUNDS)).toMatch(/getPendingSaleRefunds\(limit: \$limit\)/)
   })
 })

@@ -31,6 +31,7 @@ const GET_DASHBOARD_SUMMARY = gql`
       grossOrders { value previousValue percentageChange trend }
       fullyRefundedOrders { value previousValue percentageChange trend }
       averageTicket { value previousValue percentageChange trend }
+      currentNetAverageTicket { value previousValue percentageChange trend }
       products { value previousValue percentageChange trend }
       activeCustomers { value previousValue percentageChange trend }
       revenueSparkline

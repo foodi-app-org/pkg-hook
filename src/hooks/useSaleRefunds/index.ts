@@ -128,6 +128,12 @@ export const GET_SALE_REFUNDS = gql`
   }
   ${REFUND_FIELDS}
 `
+/** R-01: devoluciones externas pendientes del comercio (la más antigua primero). No vencen ni se confirman solas. */
+export const GET_PENDING_SALE_REFUNDS = gql`
+  query GetPendingSaleRefunds($limit: Int) {
+    getPendingSaleRefunds(limit: $limit) { id saleId saleReference amountMinor reason requestedBy requestedAt ageDays }
+  }
+`
 export const GET_SALE_REFUND_BY_KEY = gql`
   query GetSaleRefundByKey($idempotencyKey: String!, $saleReference: String!) {
     getSaleRefundByKey(idempotencyKey: $idempotencyKey, saleReference: $saleReference) { ...RefundFields }
@@ -212,6 +218,33 @@ export async function refreshRefundSideViews (client: Pick<ApolloClient<object>,
  * @param enabled - Whether preview and history are loaded.
  * @returns Preview, history, state and refund operations.
  */
+export interface PendingSaleRefund {
+  id: string
+  saleId: string
+  saleReference: string
+  /** Centésimas de peso, como texto (sin pérdida de precisión). */
+  amountMinor: string
+  reason: string
+  requestedBy: string
+  requestedAt: string
+  /** Días completos desde la solicitud. */
+  ageDays: number
+}
+
+/**
+ * Devoluciones externas pendientes de confirmar del comercio (R-01). Se relee con cada señal financiera
+ * (GetPendingSaleRefunds está en FINANCIAL_QUERY_NAMES), así otra pestaña o sesión ve la confirmación.
+ * @param limit - Máximo de filas (el servidor limita a 500).
+ * @param enabled - Omite la consulta cuando es false (p. ej. sin permiso).
+ * @returns Pendientes, estado de carga, error y relectura.
+ */
+export function usePendingSaleRefunds (limit = 50, enabled = true) {
+  const { data, loading, error, refetch } = useQuery<{ getPendingSaleRefunds: PendingSaleRefund[] }>(GET_PENDING_SALE_REFUNDS, {
+    variables: { limit }, skip: !enabled, fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first'
+  })
+  return { pending: data?.getPendingSaleRefunds ?? [], loading, error, refetch }
+}
+
 export function useSaleRefunds(saleReference: string, enabled = true) {
   const sale = saleReference.trim()
   const isActive = enabled && sale.length > 0

@@ -138,7 +138,8 @@ export const useSales = ({
   const [search, setSearch] = useState('')
   const [categories, setCategories] = useState<CatProductWithProduct[]>([])
 
-  useCatWithProduct({
+  // loading: primera carga de las pestañas de categoría (el POS muestra su marcador).
+  const [, { loading: loadingCategories }] = useCatWithProduct({
     includeProducts: false,
     callback: (data: GetCatProductsWithProductResponse) => {
 
@@ -2289,6 +2290,7 @@ export const useSales = ({
     discountPercent: data.discountPercent ?? 0,
     discountAmount: data.discountAmount ?? 0,
     datCat: categories,
+    loadingCategories,
     currentPage,
     // Skeleton solo sin datos: una página cacheada se pinta y revalida en segundo plano.
     loadingProduct: loadingWithoutData,

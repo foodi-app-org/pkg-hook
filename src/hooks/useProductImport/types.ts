@@ -59,12 +59,23 @@ export interface ProductImportRowData {
   quantity: number | null
   supplier: string | null
   supplierSku: string | null
+  /** Impuesto de VENTA del producto. */
   taxCode: string | null
+  /** Impuesto de la línea de COMPRA (celda «IVA de compra»). Vacío = no declarado; independiente del de venta. */
+  purchaseTaxCode: string | null
+  /** Celda «Costo incluye IVA» del archivo: «Sí» / «No». */
+  costIncludesTax: string | null
 }
 
 export type ProductImportFieldKey = keyof ProductImportRowData
 
-export interface ProductImportRow extends ProductImportRowData {
+/** Destinación de la línea de compra; misma regla que la factura manual. */
+export type ProductImportPurchaseDestination = 'TAXED' | 'EXEMPT' | 'EXCLUDED'
+
+export interface ProductImportRow extends Omit<ProductImportRowData, 'costIncludesTax'> {
+  /** Ya interpretado por el servidor: true = el costo incluye el impuesto de compra. */
+  costIncludesTax: boolean | null
+  purchaseDestination: ProductImportPurchaseDestination | null
   id: string
   rowNumber: number
   kind: ProductImportRowKind
@@ -135,6 +146,14 @@ export interface ProductImportSummary {
   unknownProfitRows: number
   taxDistribution: ProductImportTaxBucket[]
   targetMarginPercent: string | null
+  /** Nombres distintos de categoría del archivo con su número de filas. */
+  fileCategories: ProductImportNameCount[]
+  /** Nombres distintos de proveedor del archivo con su número de filas. */
+  fileSuppliers: ProductImportNameCount[]
+  /** Categorías nuevas que se crearán al confirmar. */
+  categoriesToCreate: number
+  /** Filas que vincularán su producto con el proveedor. */
+  supplierLinks: number
 }
 
 export interface ProductImportReport {
@@ -199,7 +218,7 @@ export interface ProductImportProgress {
   failedRows: number
 }
 
-export type ProductImportClearableField = ProductImportFieldKey | 'matchProductId' | 'categoryId' | 'supplierId' | 'documentKey' | 'adjustReason'
+export type ProductImportClearableField = ProductImportFieldKey | 'matchProductId' | 'categoryId' | 'supplierId' | 'documentKey' | 'adjustReason' | 'purchaseDestination'
 
 export interface ProductImportRowInput extends Partial<ProductImportRowData> { rowNumber: number }
 
@@ -218,6 +237,7 @@ export interface ProductImportRowPatch extends Partial<ProductImportRowData> {
   documentKey?: string
   /** Máx. 500 caracteres. Obligatorio para bajar existencias. */
   adjustReason?: string
+  purchaseDestination?: ProductImportPurchaseDestination
   /** Campos que deben quedar vacíos (null). */
   clearFields?: ProductImportClearableField[]
 }
@@ -225,6 +245,8 @@ export interface ProductImportRowPatch extends Partial<ProductImportRowData> {
 export interface ProductImportRowFilter {
   kind?: ProductImportRowKind | null
   state?: ProductImportRowState | null
+  /** Forma de entrada evaluada de la fila. */
+  stockMode?: ProductImportStockMode | null
   issueLevel?: ProductImportIssueLevel | null
   profitStatus?: ProductImportProfitStatus | null
   category?: string | null
@@ -245,6 +267,9 @@ export interface ProductImportBulkPatch {
   documentKey?: string
   adjustReason?: string
   taxCode?: string
+  purchaseTaxCode?: string
+  costIncludesTax?: string
+  purchaseDestination?: ProductImportPurchaseDestination
 }
 
 export interface ProductImportDocumentInput {

@@ -1,7 +1,7 @@
 'use client'
 
-import { gql, useApolloClient, useMutation, useQuery, type QueryResult } from '@apollo/client'
-import { useEffect } from 'react'
+import { gql, useApolloClient, useMutation, useQuery, type ApolloClient, type QueryResult } from '@apollo/client'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
 export type RewardsLevelState = 'REACHED' | 'CURRENT' | 'LOCKED'
 export type RewardsAchievementState = 'LOCKED' | 'AVAILABLE' | 'IN_PROGRESS' | 'PENDING_VALIDATION' | 'EARNED' | 'REVOKED' | 'EXPIRED' | 'DRAFT'
@@ -137,15 +137,150 @@ export function useRewardsLevelSummary(storeId: string, enabled = true, pollInte
   return query
 }
 
+type FeatureAccessData = { rewardsFeatureAccess: RewardsFeatureAccess }
+interface FeatureAccessSnapshot { data?: FeatureAccessData; error?: Error; loading: boolean }
+interface FeatureAccessEntry {
+  snapshot: FeatureAccessSnapshot
+  fetchedAt: number
+  inflight: Promise<void> | null
+  listeners: Set<() => void>
+  intervals: Map<symbol, number>
+  timer: ReturnType<typeof setInterval> | null
+  interval: number
+}
+
+/** Data younger than this is reused by new subscribers and focus events instead of hitting the network. */
+export const REWARD_FEATURE_ACCESS_FRESH_MS = 15_000
+const EMPTY_ACCESS: FeatureAccessSnapshot = { loading: false }
+// Keyed by store: one shared request and snapshot per store, never mixed across merchants.
+const accessEntries = new Map<string, FeatureAccessEntry>()
+
+/**
+ * Shared entry of a store, created on first use.
+ * @param storeId store key
+ * @returns the entry
+ */
+function accessEntry(storeId: string): FeatureAccessEntry {
+  let entry = accessEntries.get(storeId)
+  if (!entry) {
+    entry = { snapshot: { loading: false }, fetchedAt: 0, inflight: null, listeners: new Set(), intervals: new Map(), timer: null, interval: 0 }
+    accessEntries.set(storeId, entry)
+  }
+  return entry
+}
+
+/**
+ * Replaces the snapshot and notifies subscribers.
+ * @param entry store entry
+ * @param snapshot new snapshot
+ */
+function publishAccess(entry: FeatureAccessEntry, snapshot: FeatureAccessSnapshot): void {
+  entry.snapshot = snapshot
+  entry.listeners.forEach(listener => listener())
+}
+
+const isHidden = (): boolean => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+
+/**
+ * Fetches access once per store; concurrent callers share the in-flight request.
+ * @param client Apollo client
+ * @param storeId active store
+ * @param force ignore freshness
+ * @returns settles when the request ends
+ */
+function loadAccess(client: ApolloClient<object>, storeId: string, force: boolean): Promise<void> {
+  const entry = accessEntry(storeId)
+  if (entry.inflight) return entry.inflight
+  if (!force && entry.snapshot.data && Date.now() - entry.fetchedAt < REWARD_FEATURE_ACCESS_FRESH_MS) return Promise.resolve()
+  publishAccess(entry, { ...entry.snapshot, loading: true })
+  entry.inflight = client.query<FeatureAccessData>({ query: REWARDS_FEATURE_ACCESS, ...read(storeId) })
+    .then(({ data }) => {
+      entry.fetchedAt = Date.now()
+      publishAccess(entry, { data, loading: false })
+    })
+    .catch((error: unknown) => {
+      // Keep the last known state: gates keep working and the next tick or focus retries.
+      publishAccess(entry, { data: entry.snapshot.data, error: error instanceof Error ? error : new Error(String(error)), loading: false })
+    })
+    .finally(() => { entry.inflight = null })
+  return entry.inflight
+}
+
+/**
+ * Single timer per store at the shortest interval requested by its subscribers; skipped while the tab is hidden.
+ * @param client Apollo client
+ * @param storeId active store
+ */
+function scheduleAccess(client: ApolloClient<object>, storeId: string): void {
+  const entry = accessEntry(storeId)
+  const wanted = [...entry.intervals.values()].filter(ms => ms > 0)
+  const interval = wanted.length > 0 ? Math.min(...wanted) : 0
+  if (interval === entry.interval && (interval === 0) === (entry.timer === null)) return
+  if (entry.timer) clearInterval(entry.timer)
+  entry.timer = null
+  entry.interval = interval
+  if (interval > 0) entry.timer = setInterval(() => { if (!isHidden()) void loadAccess(client, storeId, true) }, interval)
+}
+
+/**
+ * Forces the next read of feature access for a store (e.g. after a mutation that changes entitlements).
+ * Subscribed components refresh immediately; otherwise the next mount fetches.
+ * @param storeId store whose cached access becomes stale
+ */
+export function invalidateRewardFeatureAccess(storeId: string): void {
+  const entry = accessEntries.get(storeId)
+  if (entry) entry.fetchedAt = 0
+}
+
 /**
  * Commercial availability of gated features (WhatsApp, invitations).
+ * Every component of the same store shares one request and one result: new subscribers reuse data
+ * fresher than REWARD_FEATURE_ACCESS_FRESH_MS, polling uses one timer per store and pauses while the
+ * tab is hidden, and returning to the tab refreshes stale data.
  * @param storeId active store; scopes the request
  * @param enabled skip the request when false
  * @param pollInterval optional refresh interval in ms
- * @returns Apollo query result with rewardsFeatureAccess
+ * @returns shared state with data, loading, error and a forced refetch
  */
-export function useRewardFeatureAccess(storeId: string, enabled = true, pollInterval = 0): QueryResult<{ rewardsFeatureAccess: RewardsFeatureAccess }> {
-  return useQuery<{ rewardsFeatureAccess: RewardsFeatureAccess }>(REWARDS_FEATURE_ACCESS, { ...read(storeId), skip: !enabled || !storeId, pollInterval })
+export function useRewardFeatureAccess(storeId: string, enabled = true, pollInterval = 0): FeatureAccessSnapshot & { refetch: () => Promise<void> } {
+  const client = useApolloClient()
+  const active = enabled && Boolean(storeId)
+
+  const subscribe = useCallback((listener: () => void) => {
+    if (!active) return () => undefined
+    const entry = accessEntry(storeId)
+    entry.listeners.add(listener)
+    return () => { entry.listeners.delete(listener) }
+  }, [active, storeId])
+  const getSnapshot = useCallback(() => (active ? accessEntry(storeId).snapshot : EMPTY_ACCESS), [active, storeId])
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_ACCESS)
+
+  useEffect(() => {
+    if (!active) return undefined
+    const key = Symbol('rewardFeatureAccess')
+    const entry = accessEntry(storeId)
+    entry.intervals.set(key, pollInterval)
+    scheduleAccess(client, storeId)
+    void loadAccess(client, storeId, false)
+    return () => {
+      entry.intervals.delete(key)
+      scheduleAccess(client, storeId)
+    }
+  }, [active, client, storeId, pollInterval])
+
+  useEffect(() => {
+    if (!active || typeof window === 'undefined') return undefined
+    const onVisible = (): void => { if (!isHidden()) void loadAccess(client, storeId, false) }
+    window.addEventListener('focus', onVisible)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('focus', onVisible)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [active, client, storeId])
+
+  const refetch = useCallback(() => (active ? loadAccess(client, storeId, true) : Promise.resolve()), [active, client, storeId])
+  return { ...snapshot, refetch }
 }
 
 /**
@@ -174,10 +309,12 @@ export function useRewardsProgramActions(storeId: string) {
     async acknowledge(id: string): Promise<void> {
       const { data } = await ack({ variables: { id } })
       if (data?.acknowledgeRewardsNotification !== true) throw new Error('REWARDS_RESULT_UNKNOWN')
+      invalidateRewardFeatureAccess(storeId)
     },
     async refresh(): Promise<RewardsProfile> {
       const { data } = await refresh()
       if (data?.refreshRewardsProgress?.storeId !== storeId) throw new Error('REWARDS_RESULT_UNKNOWN')
+      invalidateRewardFeatureAccess(storeId)
       return data.refreshRewardsProgress
     },
     async preview(definitionJson: string): Promise<RewardsProgramPreview> {

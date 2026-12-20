@@ -9,6 +9,7 @@ import {
   whatsappImageProblem,
   createWhatsappEventFilter,
   createIncomingMessageFilter,
+  createOutgoingMessageFilter,
   openWhatsappRealtime,
   WHATSAPP_INCOMING_MESSAGES,
   isWhatsappSessionInProgress,
@@ -104,6 +105,15 @@ describe('useWhatsappSessions · mensajes recibidos', () => {
     expect(pick(received())).toEqual(message)
     expect(pick(received())).toBeNull()
     expect(pick(received({ message: { ...message, id: 'm2' } }))).toMatchObject({ id: 'm2' })
+  })
+
+  it('mensajes enviados: solo MESSAGE_SENT del comercio, con destinatario en senderName', () => {
+    const pick = createOutgoingMessageFilter('store-a')
+    const sent = { ...message, id: 'true_1', senderName: 'Ana' }
+    expect(pick({ eventType: 'MESSAGE_RECEIVED', storeId: 'store-a', scope: 'STORE', message: sent })).toBeNull()
+    expect(pick({ eventType: 'MESSAGE_SENT', storeId: 'store-b', scope: 'STORE', message: sent })).toBeNull()
+    expect(pick({ eventType: 'MESSAGE_SENT', storeId: 'store-a', scope: 'STORE', message: sent })).toEqual(sent)
+    expect(pick({ eventType: 'MESSAGE_SENT', storeId: 'store-a', scope: 'STORE', message: sent })).toBeNull()
   })
 
   it('la suscripción pide remitente, texto y código de venta', () => {

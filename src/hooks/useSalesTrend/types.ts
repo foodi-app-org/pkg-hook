@@ -43,7 +43,10 @@ export interface SalesTrend {
   totalRefunds: number
   totalOrders: number
   totalGrossOrders: number
+  /** Ticket del periodo AL CORTE: un periodo cerrado no cambia por devoluciones posteriores. */
   averageTicket: number
+  /** El mismo ticket con las ventas del periodo actualizadas a hoy (descuenta devoluciones posteriores al corte). */
+  currentNetAverageTicket: number
   totalDiscounts: number
   totalTaxes: number
   totalTips: number

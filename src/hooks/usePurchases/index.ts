@@ -1,4 +1,5 @@
-import { useMutation, useQuery } from '@apollo/client'
+import { useLazyQuery, useMutation, useQuery } from '@apollo/client'
+import { useCallback } from 'react'
 
 import {
   APPROVE_PURCHASE_ORDER,
@@ -8,6 +9,7 @@ import {
   GET_PURCHASE_TREND,
   GET_PURCHASE_ORDER,
   GET_PURCHASE_ORDERS,
+  GET_PURCHASE_ORDER_SUMMARY,
   GET_SUPPLIER_PRODUCT_CANDIDATES,
   GET_SUPPLIER_PRODUCTS,
   REMOVE_SUPPLIER_PRODUCT,
@@ -109,7 +111,8 @@ export interface PurchaseResult {
 
 /**
  * Lista blanca de PurchaseOrderInput: nunca reenviar campos de lectura (lección RT-08-01).
- * @param value
+ * @param value Borrador de la orden.
+ * @returns Datos admitidos al crear o editar la orden.
  */
 export const toPurchaseOrderInput = (value: PurchaseOrderInput): PurchaseOrderInput => ({
   thirdPartyId: value.thirdPartyId,
@@ -125,16 +128,57 @@ export const toPurchaseOrderInput = (value: PurchaseOrderInput): PurchaseOrderIn
   }))
 })
 
-/** Clave de idempotencia por intento de guardado (se conserva al reintentar el mismo envío). */
+/**
+ * Genera la clave de idempotencia por intento de guardado.
+ * @returns Clave que se conserva al reintentar el mismo envío.
+ */
 export const newPurchaseRequestKey = (): string =>
   `po-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
-export const usePurchaseOrders = ({ status = null, thirdPartyId = null, limit = 50, offset = 0 }: { status?: PurchaseOrderStatus | null, thirdPartyId?: string | null, limit?: number, offset?: number } = {}) => {
-  const { data, loading, error, refetch } = useQuery(GET_PURCHASE_ORDERS, { variables: { status, thirdPartyId, limit, offset }, fetchPolicy: 'cache-and-network' })
+export interface PurchaseOrderSummary {
+  asOf: string
+  total: number
+  draft: number
+  approved: number
+  partiallyReceived: number
+  received: number
+  closed: number
+  cancelled: number
+  /** Subconjunto de aprobadas o parciales, según el día del comercio. */
+  overdue: number
+}
+
+interface OrderScope {
+  thirdPartyId?: string | null
+  search?: string | null
+  skip?: boolean
+}
+
+export const usePurchaseOrderSummary = ({ thirdPartyId = null, search = null, skip = false }: OrderScope = {}) => {
+  const { data, loading, error, refetch } = useQuery(GET_PURCHASE_ORDER_SUMMARY, {
+    variables: { thirdPartyId, search: search?.trim() || null }, fetchPolicy: 'cache-and-network', skip
+  })
+  const payload = data?.purchaseOrderSummary
+  return {
+    summary: (payload?.success ? payload.summary : null) as PurchaseOrderSummary | null,
+    loading,
+    errorMessage: error?.message ?? (payload?.success === false ? String(payload.message) : null),
+    refetch
+  }
+}
+
+export const usePurchaseOrders = ({
+  status = null, thirdPartyId = null, search = null, overdueOnly = false, limit = 50, offset = 0, skip = false
+}: OrderScope & { status?: PurchaseOrderStatus | null, overdueOnly?: boolean, limit?: number, offset?: number } = {}) => {
+  const { data, loading, error, refetch } = useQuery(GET_PURCHASE_ORDERS, {
+    variables: { status, thirdPartyId, search: search?.trim() || null, overdueOnly, limit, offset },
+    fetchPolicy: 'cache-and-network', notifyOnNetworkStatusChange: true, skip
+  })
   const page = data?.purchaseOrders
   return {
     items: (page?.items ?? EMPTY_LIST) as PurchaseOrder[],
     total: Number(page?.total ?? 0),
+    initialLoading: loading && !page,
     errorMessage: page?.success === false ? String(page.message) : (error?.message ?? null),
     loading,
     refetch
@@ -142,18 +186,35 @@ export const usePurchaseOrders = ({ status = null, thirdPartyId = null, limit = 
 }
 
 export const usePurchaseOrder = (id?: string | null) => {
-  const { data, loading, refetch } = useQuery(GET_PURCHASE_ORDER, { variables: { id }, skip: !id, fetchPolicy: 'cache-and-network' })
-  return { order: (data?.purchaseOrder?.order ?? null) as PurchaseOrder | null, loading, refetch }
+  const { data, loading, error, refetch } = useQuery(GET_PURCHASE_ORDER, { variables: { id }, skip: !id, fetchPolicy: 'cache-and-network' })
+  return {
+    order: (data?.purchaseOrder?.order ?? null) as PurchaseOrder | null,
+    errorMessage: error?.message ?? (data?.purchaseOrder?.success === false ? String(data.purchaseOrder.message) : null),
+    loading, refetch
+  }
 }
 
-/** Sin `limit` el servidor devuelve hasta 500 filas; `total` cuenta todas las coincidencias del filtro. */
+/**
+ * Sin `limit` el servidor devuelve hasta 500 filas; `total` cuenta todas las coincidencias del filtro.
+ * @param filter
+ * @param filter.thirdPartyId
+ * @param filter.unitType
+ * @param filter.unitId
+ * @param filter.unitIds
+ * @param filter.search
+ * @param filter.limit
+ * @param filter.offset
+ * @param skip
+ * @returns Productos del proveedor, total sin paginar, estado de la consulta y función para actualizarla.
+ */
 export const useSupplierProducts = (filter: { thirdPartyId?: string | null, unitType?: InventoryUnitType | null, unitId?: string | null, unitIds?: string[] | null, search?: string | null, limit?: number | null, offset?: number | null }, skip = false) => {
   const { data, loading, error, refetch } = useQuery(GET_SUPPLIER_PRODUCTS, { variables: filter, skip, fetchPolicy: 'cache-and-network' })
   const items = (data?.supplierProducts?.items ?? EMPTY_LIST) as SupplierProduct[]
   return { items, total: Number(data?.supplierProducts?.total ?? items.length), loading, errorMessage: error?.message ?? (data?.supplierProducts?.success === false ? String(data.supplierProducts.message) : null), refetch }
 }
 
-export type SupplierProductSearchMode = 'NAME' | 'CODE'
+/** NAME: prefijo de nombre. CODE: SKU o código exacto. ANY: cualquiera de los dos en un solo campo. */
+export type SupplierProductSearchMode = 'NAME' | 'CODE' | 'ANY'
 
 export interface SupplierProductCandidate {
   id: string
@@ -161,9 +222,24 @@ export interface SupplierProductCandidate {
   sku: string | null
   barcode: string | null
   linked: boolean
+  /** Nombre de archivo guardado; null si el producto no tiene imagen. */
+  image?: string | null
+  categoryId?: string | null
+  categoryName?: string | null
 }
 
-export const useSupplierProductCandidates = (variables: { thirdPartyId: string, search: string, mode: SupplierProductSearchMode, after: string | null }, skip = false) => {
+/**
+ * Página de 25 productos activos para agregar a un proveedor.
+ * @param variables Filtros de la página.
+ * @param variables.thirdPartyId Proveedor.
+ * @param variables.search Texto; vacío explora el catálogo en orden alfabético.
+ * @param variables.mode NAME, CODE o ANY.
+ * @param variables.after Cursor de la página siguiente.
+ * @param variables.categoryId Acota a una categoría.
+ * @param skip No consultar.
+ * @returns Productos, cursor siguiente, estado y refetch.
+ */
+export const useSupplierProductCandidates = (variables: { thirdPartyId: string, search: string, mode: SupplierProductSearchMode, after: string | null, categoryId?: string | null }, skip = false) => {
   const { data, loading, error, refetch } = useQuery(GET_SUPPLIER_PRODUCT_CANDIDATES, {
     variables,
     skip,
@@ -181,8 +257,28 @@ export const useSupplierProductCandidates = (variables: { thirdPartyId: string, 
   }
 }
 
+/**
+ * Búsqueda puntual por SKU o código de barras exacto (modo CODE) para el lector de códigos.
+ * Ignora categoría y página: un código se encuentra aunque la lista visible esté filtrada.
+ * @returns `lookup(thirdPartyId, code)`: productos con ese código (puede haber varios) o el error; nunca rechaza.
+ */
+export const useSupplierProductCodeLookup = () => {
+  const [run] = useLazyQuery(GET_SUPPLIER_PRODUCT_CANDIDATES, { fetchPolicy: 'no-cache' })
+  const lookup = useCallback(async (thirdPartyId: string, code: string): Promise<{ items: SupplierProductCandidate[], errorMessage: string | null }> => {
+    try {
+      const { data, error } = await run({ variables: { thirdPartyId, search: code, mode: 'CODE', after: null, categoryId: null } })
+      const result = data?.supplierProductCandidates
+      const errorMessage = error?.message ?? (result?.success === false ? String(result.message) : null)
+      return { items: errorMessage ? EMPTY_LIST as SupplierProductCandidate[] : (result?.items ?? EMPTY_LIST) as SupplierProductCandidate[], errorMessage }
+    } catch (error) {
+      return { items: EMPTY_LIST as SupplierProductCandidate[], errorMessage: error instanceof Error ? error.message : 'No se pudo buscar el código.' }
+    }
+  }, [run])
+  return { lookup }
+}
+
 export const usePurchaseOrderMutations = () => {
-  const refetchQueries = ['purchaseOrders', 'purchaseOrder']
+  const refetchQueries = ['purchaseOrders', 'purchaseOrder', 'purchaseOrderSummary']
   const [create, createState] = useMutation(CREATE_PURCHASE_ORDER, { refetchQueries })
   const [update, updateState] = useMutation(UPDATE_PURCHASE_ORDER, { refetchQueries })
   const [approve, approveState] = useMutation(APPROVE_PURCHASE_ORDER, { refetchQueries })
@@ -209,5 +305,5 @@ export const usePurchaseOrderMutations = () => {
 export const usePurchaseTrend = (from: string, to: string, thirdPartyId?: string | null) => {
   const { data, loading, error, refetch } = useQuery(GET_PURCHASE_TREND, { variables: { from, to, thirdPartyId: thirdPartyId ?? null }, fetchPolicy: 'cache-and-network' })
   const result = data?.purchaseTrend
-  return { items: (result?.items ?? EMPTY_LIST) as Array<{ date: string, purchases: string, credits: string, net: string }>, total: String(result?.total ?? '0.00'), loading, errorMessage: error?.message ?? (result?.success === false ? String(result.message) : null), refetch }
+  return { items: (result?.items ?? EMPTY_LIST) as Array<{ date: string, purchases: string, credits: string, net: string }>, total: String(result?.total ?? '0.00'), purchases: String(result?.purchases ?? '0.00'), credits: String(result?.credits ?? '0.00'), loading, errorMessage: error?.message ?? (result?.success === false ? String(result.message) : null), refetch }
 }

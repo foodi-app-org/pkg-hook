@@ -8,6 +8,7 @@ const SUMMARY_FIELDS = `
   unresolvedCategories { name rows } unresolvedSuppliers { name rows }
   investment potentialSale potentialProfit weightedMarginPercent lossRows unknownProfitRows
   taxDistribution { ${TAX_BUCKET} } targetMarginPercent
+  fileCategories { name rows } fileSuppliers { name rows } categoriesToCreate supplierLinks
 `
 const REPORT_FIELDS = `
   created updated skipped failed categoriesCreated supplierLinks unitsIn inventoryValue potentialSale potentialProfit
@@ -22,7 +23,7 @@ const JOB_FIELDS = `
 /** El historial no necesita resumen ni reporte completos. */
 const JOB_LIST_FIELDS = 'id status fileName totalRows processedRows failedRows createdBy createdByName createdAt confirmedAt finishedAt error'
 const ROW_FIELDS = `
-  id rowNumber name barcode sku category salePrice unitCost quantity supplier supplierSku taxCode
+  id rowNumber name barcode sku category salePrice unitCost quantity supplier supplierSku taxCode purchaseTaxCode costIncludesTax purchaseDestination
   kind state action stockMode quantityMode updateFields matchProductId
   matches { productId name sku barcode reason exact stock salePrice }
   categoryId createCategory supplierId linkSupplier documentKey adjustReason currentStock resultingStock

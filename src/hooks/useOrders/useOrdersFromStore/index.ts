@@ -7,7 +7,8 @@ import { GET_SALES_STORE_BOARD } from '../queries'
 type OrderDate = string | Date | null | undefined
 
 /** Server order of the board (getSalesStoreBoard). */
-export type SalesBoardSort = 'NEWEST' | 'OLDEST' | 'AMOUNT_DESC' | 'AMOUNT_ASC'
+/** MANUAL: the position people gave each card on the board (unplaced cards by date). */
+export type SalesBoardSort = 'MANUAL' | 'NEWEST' | 'OLDEST' | 'AMOUNT_DESC' | 'AMOUNT_ASC'
 
 /** Board column id of the orders whose status is no longer a column (server constant). */
 export const UNCLASSIFIED_SALES_COLUMN = '__unclassified__'

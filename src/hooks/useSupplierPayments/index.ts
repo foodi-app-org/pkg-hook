@@ -13,8 +13,18 @@ const GET_SUPPLIER_PAYMENTS = gql`
   }
 `
 const GET_SUPPLIER_PAYABLES = gql`
-  query supplierPayables($asOf: String) {
-    supplierPayables(asOf: $asOf) { success message code items { thirdPartyId supplierName current days1to30 days31to60 days61to90 over90 openInvoices advances ledgerPayable ledgerAdvances reconciled } }
+  query supplierPayables($asOf: String, $search: String, $bucket: String, $thirdPartyId: ID, $limit: Int, $offset: Int) {
+    supplierPayables(asOf: $asOf, search: $search, bucket: $bucket, thirdPartyId: $thirdPartyId, limit: $limit, offset: $offset) {
+      success message code total
+      items { thirdPartyId supplierName tradeName document current days1to30 days31to60 days61to90 over90 overdue openInvoices advances ledgerPayable ledgerAdvances reconciled invoiceCount expenseCount oldestDueDate }
+      summary { current days1to30 days31to60 days61to90 over90 total overdue advances suppliersWithBalance suppliersWithAdvances unreconciled }
+    }
+  }
+`
+/** Asientos del pago (fuente SUPPLIER_PAYMENT). Requiere permiso de lectura contable; sin él, el cliente puede responder `journalEntries: null` sin error ni red (no es lista vacía). */
+const GET_SUPPLIER_PAYMENT_LEDGER = gql`
+  query supplierPaymentLedger($sourceId: String) {
+    journalEntries(sourceId: $sourceId, limit: 10) { id number sourceType accountingDate description status totalDebit totalCredit lines { lineNo accountCode accountName debit credit memo } }
   }
 `
 const PAY_SUPPLIER = gql`
@@ -57,6 +67,52 @@ export interface SupplierPayable {
   ledgerPayable: string
   ledgerAdvances: string
   reconciled: boolean
+  tradeName: string | null
+  document: string | null
+  overdue: string
+  /** Facturas de proveedor con saldo (pagables desde Cuentas por pagar). */
+  invoiceCount: number
+  /** Gastos a crédito con saldo (se pagan desde Gastos). */
+  expenseCount: number
+  oldestDueDate: string | null
+}
+
+export interface SupplierPayablesSummary {
+  current: string
+  days1to30: string
+  days31to60: string
+  days61to90: string
+  over90: string
+  total: string
+  overdue: string
+  advances: string
+  suppliersWithBalance: number
+  suppliersWithAdvances: number
+  unreconciled: number
+}
+
+export type SupplierPayableBucket = 'CURRENT' | 'OVERDUE' | 'D1_30' | 'D31_60' | 'D61_90' | 'OVER_90' | 'ADVANCES' | 'UNRECONCILED'
+
+export interface SupplierPayablesFilter {
+  asOf?: string | null
+  search?: string | null
+  bucket?: SupplierPayableBucket | null
+  thirdPartyId?: string | null
+  limit?: number
+  offset?: number
+  skip?: boolean
+}
+
+export interface SupplierPaymentLedgerEntry {
+  id: string
+  number: number
+  sourceType: string
+  accountingDate: string
+  description: string
+  status: string
+  totalDebit: string
+  totalCredit: string
+  lines: Array<{ lineNo: number, accountCode: string, accountName: string, debit: string, credit: string, memo: string | null }>
 }
 
 export interface SupplierPaymentInput {
@@ -68,30 +124,115 @@ export interface SupplierPaymentInput {
   applications?: Array<{ invoiceId: string, amount: string }> | null
 }
 
-export const useSupplierPayments = ({ thirdPartyId = null, limit = 50, offset = 0 }: { thirdPartyId?: string | null, limit?: number, offset?: number } = {}) => {
-  const { data, loading, refetch } = useQuery(GET_SUPPLIER_PAYMENTS, { variables: { thirdPartyId, limit, offset }, fetchPolicy: 'cache-and-network' })
-  return { items: (data?.supplierPayments?.items ?? EMPTY_LIST) as SupplierPayment[], total: Number(data?.supplierPayments?.total ?? 0), loading, refetch }
+/**
+ * Pagos a proveedor paginados. `errorMessage` distingue una consulta fallida (red o `success: false`) de una lista vacía:
+ * la vista nunca debe mostrar «No hay pagos» cuando la petición falló.
+ * @returns página de pagos, estados de carga y error, y `refetch`.
+ * @param root0
+ * @param root0.thirdPartyId
+ * @param root0.limit
+ * @param root0.offset
+ * @param root0.skip
+ */
+export const useSupplierPayments = ({ thirdPartyId = null, limit = 50, offset = 0, skip = false }: { thirdPartyId?: string | null, limit?: number, offset?: number, skip?: boolean } = {}) => {
+  const { data, previousData, loading, error, refetch } = useQuery(GET_SUPPLIER_PAYMENTS, {
+    variables: { thirdPartyId, limit, offset }, fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first', notifyOnNetworkStatusChange: true, skip
+  })
+  const payload = (data ?? previousData)?.supplierPayments
+  const failed = data?.supplierPayments && !data.supplierPayments.success ? String(data.supplierPayments.message ?? 'No se pudieron cargar los pagos') : null
+  return {
+    items: (payload?.items ?? EMPTY_LIST) as SupplierPayment[],
+    total: Number(payload?.total ?? 0),
+    loading,
+    /** Hay datos visibles y se está actualizando: indicador discreto, no esqueleto. */
+    refreshing: loading && Boolean(payload),
+    errorMessage: error?.message ?? failed,
+    networkError: Boolean(error?.networkError),
+    refetch
+  }
 }
 
-export const useSupplierPayables = (asOf?: string | null) => {
-  const { data, loading, error, refetch } = useQuery(GET_SUPPLIER_PAYABLES, { variables: { asOf: asOf ?? null }, fetchPolicy: 'cache-and-network' })
-  return { items: (data?.supplierPayables?.items ?? EMPTY_LIST) as SupplierPayable[], loading, errorMessage: error?.message ?? null, refetch }
+/**
+ * Cartera por proveedor (antigüedad, anticipos y conciliación) con búsqueda, filtro y paginación en servidor.
+ * `summary` cubre toda la cartera; `errorMessage` separa fallo de resultado vacío.
+ * @returns filas de la página, total filtrado, resumen global, estados de carga y error, y `refetch`.
+ * @param root0
+ * @param root0.asOf
+ * @param root0.search
+ * @param root0.bucket
+ * @param root0.thirdPartyId
+ * @param root0.limit
+ * @param root0.offset
+ * @param root0.skip
+ */
+export const useSupplierPayables = ({ asOf = null, search = null, bucket = null, thirdPartyId = null, limit = 25, offset = 0, skip = false }: SupplierPayablesFilter = {}) => {
+  const { data, previousData, loading, error, refetch } = useQuery(GET_SUPPLIER_PAYABLES, {
+    variables: { asOf, search: search?.trim() || null, bucket, thirdPartyId, limit, offset },
+    fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first', notifyOnNetworkStatusChange: true, skip
+  })
+  const payload = (data ?? previousData)?.supplierPayables
+  const failed = data?.supplierPayables && !data.supplierPayables.success ? String(data.supplierPayables.message ?? 'No se pudo calcular la cartera') : null
+  return {
+    items: (payload?.items ?? EMPTY_LIST) as SupplierPayable[],
+    total: Number(payload?.total ?? 0),
+    summary: (payload?.summary ?? null) as SupplierPayablesSummary | null,
+    loading,
+    refreshing: loading && Boolean(payload),
+    errorMessage: error?.message ?? failed,
+    networkError: Boolean(error?.networkError),
+    refetch
+  }
+}
+
+/**
+ * Trazabilidad contable de un pago: asientos cuyo origen es el pago. Solo consulta cuando hay `paymentId` y no `skip`.
+ * `journalEntries: null` sin error (operación denegada o no resuelta) se expone como `errorMessage`, no como lista vacía.
+ * @param paymentId pago a consultar; null no consulta.
+ * @param options opciones de consulta.
+ * @param options.skip no consultar (p. ej. sin permiso de lectura contable).
+ * @returns asientos del pago, carga, error y `refetch`.
+ */
+export const useSupplierPaymentLedger = (paymentId: string | null, { skip = false }: { skip?: boolean } = {}) => {
+  const { data, loading, error, refetch } = useQuery(GET_SUPPLIER_PAYMENT_LEDGER, { variables: { sourceId: paymentId }, skip: skip || !paymentId, fetchPolicy: 'cache-and-network' })
+  const unresolved = Boolean(data) && !Array.isArray(data?.journalEntries) ? 'No se pudo consultar el asiento contable' : null
+  return { entries: (data?.journalEntries ?? EMPTY_LIST) as SupplierPaymentLedgerEntry[], loading, errorMessage: error?.message ?? unresolved, refetch }
+}
+
+type PaymentResult = PurchaseResult & { payment: SupplierPayment | null }
+
+/**
+ * Normaliza la respuesta de una mutación con `errorPolicy: 'all'`: el cliente no lanza ante errores GraphQL.
+ * - Con datos: el resultado del resolver.
+ * - Sin datos y con `errors`: el servidor respondió y no ejecutó la mutación → resultado definitivo `success: false` con el mensaje real.
+ * - Sin datos ni errores: `undefined` (respuesta ausente, resultado incierto).
+ * @param result respuesta de `mutate`.
+ * @param result.data datos de la mutación.
+ * @param result.errors errores GraphQL devueltos por el servidor.
+ * @param field campo raíz de la mutación.
+ * @returns resultado del resolver, error definitivo o `undefined` si es incierto.
+ */
+const settlePayment = (result: { data?: Record<string, unknown> | null, errors?: ReadonlyArray<{ message: string, extensions?: Record<string, unknown> }> }, field: string): PaymentResult | undefined => {
+  const value = result.data?.[field]
+  if (value) {return value as PaymentResult}
+  const first = result.errors?.[0]
+  if (!first) {return undefined}
+  const code = first.extensions?.code
+  return { success: false, code: typeof code === 'string' ? code : 'GRAPHQL_ERROR', message: first.message, payment: null }
 }
 
 export const useSupplierPaymentMutations = () => {
-  const refetchQueries = ['supplierPayments', 'supplierPayables', 'supplierInvoices']
+  const refetchQueries = ['supplierPayments', 'supplierPayables', 'supplierInvoices', 'supplierInvoiceSummary']
   const [pay, payState] = useMutation(PAY_SUPPLIER, { refetchQueries })
   const [apply, applyState] = useMutation(APPLY_SUPPLIER_ADVANCE, { refetchQueries })
   const [voidPayment, voidState] = useMutation(VOID_SUPPLIER_PAYMENT, { refetchQueries })
-  type PaymentResult = PurchaseResult & { payment: SupplierPayment | null }
   return {
-    paySupplier: async (idempotencyKey: string, input: SupplierPaymentInput) => (await pay({ variables: { idempotencyKey, input: {
+    paySupplier: async (idempotencyKey: string, input: SupplierPaymentInput) => settlePayment(await pay({ variables: { idempotencyKey, input: {
       thirdPartyId: input.thirdPartyId, method: input.method, amount: input.amount, sessionId: input.sessionId ?? null, reference: input.reference ?? null,
       applications: (input.applications ?? []).map(item => ({ invoiceId: item.invoiceId, amount: item.amount }))
-    } } })).data?.paySupplier as PaymentResult,
+    } } }), 'paySupplier'),
     applySupplierAdvance: async (paymentId: string, applications: Array<{ invoiceId: string, amount: string }>, idempotencyKey?: string) =>
-      (await apply({ variables: { paymentId, applications, idempotencyKey } })).data?.applySupplierAdvance as PaymentResult,
-    voidSupplierPayment: async (id: string, reason: string) => (await voidPayment({ variables: { id, reason } })).data?.voidSupplierPayment as PaymentResult,
+      settlePayment(await apply({ variables: { paymentId, applications, idempotencyKey } }), 'applySupplierAdvance'),
+    voidSupplierPayment: async (id: string, reason: string) => settlePayment(await voidPayment({ variables: { id, reason } }), 'voidSupplierPayment'),
     saving: payState.loading || applyState.loading || voidState.loading
   }
 }

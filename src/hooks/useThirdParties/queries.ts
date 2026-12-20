@@ -50,6 +50,23 @@ export const GET_THIRD_PARTIES = gql`
   }
 `
 
+// Mismo nombre de operación para que las mutaciones actualicen también el directorio abierto.
+// Los selectores sencillos conservan su consulta y no solicitan conteos por estado.
+export const GET_THIRD_PARTY_DIRECTORY = gql`
+  query thirdParties(
+    $search: String, $role: String, $status: String, $limit: Int, $offset: Int,
+    $paymentTerm: String, $taxFlag: String, $sortBy: String, $sortDirection: String
+  ) {
+    thirdParties(
+      search: $search, role: $role, status: $status, limit: $limit, offset: $offset,
+      paymentTerm: $paymentTerm, taxFlag: $taxFlag, sortBy: $sortBy, sortDirection: $sortDirection
+    ) {
+      success message code total activeTotal archivedTotal
+      items { ${THIRD_PARTY_FIELDS} }
+    }
+  }
+`
+
 export const GET_THIRD_PARTY = gql`
   query thirdParty($id: ID!) {
     thirdParty(id: $id) { success message code thirdParty { ${THIRD_PARTY_FIELDS} } }
@@ -89,5 +106,11 @@ export const RESTORE_THIRD_PARTY = gql`
 export const SCHEDULE_THIRD_PARTY_TAX_PROFILE = gql`
   mutation scheduleThirdPartyTaxProfile($thirdPartyId: ID!, $input: ThirdPartyTaxProfileInput!) {
     scheduleThirdPartyTaxProfile(thirdPartyId: $thirdPartyId, input: $input) { success message code profiles { ${PROFILE_FIELDS} } }
+  }
+`
+
+export const GET_SUPPLIER_PRODUCT_COUNTS = gql`
+  query supplierProductCounts($thirdPartyIds: [ID!]!) {
+    supplierProductCounts(thirdPartyIds: $thirdPartyIds) { success message code items { thirdPartyId total } }
   }
 `

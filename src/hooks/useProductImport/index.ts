@@ -60,6 +60,7 @@ export const cleanProductImportFilter = (filter: ProductImportRowFilter | null |
   if (!filter) {return clean}
   if (filter.kind) {clean.kind = filter.kind}
   if (filter.state) {clean.state = filter.state}
+  if (filter.stockMode) {clean.stockMode = filter.stockMode}
   if (filter.issueLevel) {clean.issueLevel = filter.issueLevel}
   if (filter.profitStatus) {clean.profitStatus = filter.profitStatus}
   if (filter.category?.trim()) {clean.category = filter.category.trim()}

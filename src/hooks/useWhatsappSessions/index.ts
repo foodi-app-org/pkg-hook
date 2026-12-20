@@ -123,7 +123,7 @@ export const createWhatsappEventFilter = (storeId: string): ((event: WhatsappSes
   return (event) => {
     if (event?.storeId !== storeId) return false
     // A notice, not a state change: the MESSAGE_ACTIVITY that accompanies it refreshes the counters.
-    if (event.eventType === 'MESSAGE_RECEIVED') return false
+    if (event.eventType === 'MESSAGE_RECEIVED' || event.eventType === 'MESSAGE_SENT') return false
     if (event.eventType === 'READY') {
       lastSequence = 0
       return true
@@ -539,20 +539,65 @@ interface IncomingMessageEvent {
   message: WhatsappIncomingMessage | null
 }
 
+/** Message sent from the store's WhatsApp: `senderName` is the recipient's contact name. */
+export type WhatsappOutgoingMessage = WhatsappIncomingMessage
+
+type WhatsappMessageEventType = 'MESSAGE_RECEIVED' | 'MESSAGE_SENT'
+
 /**
- * Picks the received messages of the store's session, once each.
+ * Picks the messages of one notice type from the store's session, once each.
+ * @param eventType Notice to pick.
  * @param storeId Active store.
  * @returns Function that returns the message to show, or null.
  */
-export const createIncomingMessageFilter = (storeId: string): ((event: IncomingMessageEvent | null | undefined) => WhatsappIncomingMessage | null) => {
+const createMessageNoticeFilter = (eventType: WhatsappMessageEventType, storeId: string): ((event: IncomingMessageEvent | null | undefined) => WhatsappIncomingMessage | null) => {
   const seen: string[] = []
   return (event) => {
-    if (event?.eventType !== 'MESSAGE_RECEIVED' || event.storeId !== storeId || event.scope !== 'STORE' || !event.message) return null
+    if (event?.eventType !== eventType || event.storeId !== storeId || event.scope !== 'STORE' || !event.message) return null
     if (seen.includes(event.message.id)) return null
     seen.push(event.message.id)
     if (seen.length > 200) seen.shift()
     return event.message
   }
+}
+
+export const createIncomingMessageFilter = (storeId: string) => createMessageNoticeFilter('MESSAGE_RECEIVED', storeId)
+
+export const createOutgoingMessageFilter = (storeId: string) => createMessageNoticeFilter('MESSAGE_SENT', storeId)
+
+interface WhatsappMessageNoticeOptions {
+  eventType: WhatsappMessageEventType
+  storeId: string | null
+  skip: boolean
+  onMessage: (message: WhatsappIncomingMessage) => void
+}
+
+/** Realtime notices of one type for the store's WhatsApp. Only for whoever manages it. */
+const useWhatsappMessageNotices = ({ eventType, storeId, skip, onMessage }: WhatsappMessageNoticeOptions) => {
+  const client = useApolloClient()
+  const [realtime, setRealtime] = useState<WhatsappRealtimeState>('idle')
+  const onMessageRef = useRef(onMessage)
+  onMessageRef.current = onMessage
+
+  useEffect(() => {
+    if (skip || !storeId) {
+      setRealtime('idle')
+      return undefined
+    }
+    const pick = createMessageNoticeFilter(eventType, storeId)
+    return openWhatsappRealtime<IncomingMessageEvent>({
+      client,
+      query: WHATSAPP_INCOMING_MESSAGES,
+      storeId,
+      onState: setRealtime,
+      onEvent: (event) => {
+        const message = pick(event)
+        if (message) onMessageRef.current(message)
+      }
+    })
+  }, [client, eventType, skip, storeId])
+
+  return { realtime }
 }
 
 /**
@@ -566,29 +611,19 @@ export const createIncomingMessageFilter = (storeId: string): ((event: IncomingM
  */
 export const useWhatsappIncomingMessages = ({
   storeId, skip = false, onMessage
-}: { storeId: string | null, skip?: boolean, onMessage: (message: WhatsappIncomingMessage) => void }) => {
-  const client = useApolloClient()
-  const [realtime, setRealtime] = useState<WhatsappRealtimeState>('idle')
-  const onMessageRef = useRef(onMessage)
-  onMessageRef.current = onMessage
+}: { storeId: string | null, skip?: boolean, onMessage: (message: WhatsappIncomingMessage) => void }) =>
+  useWhatsappMessageNotices({ eventType: 'MESSAGE_RECEIVED', storeId, skip, onMessage })
 
-  useEffect(() => {
-    if (skip || !storeId) {
-      setRealtime('idle')
-      return undefined
-    }
-    const pick = createIncomingMessageFilter(storeId)
-    return openWhatsappRealtime<IncomingMessageEvent>({
-      client,
-      query: WHATSAPP_INCOMING_MESSAGES,
-      storeId,
-      onState: setRealtime,
-      onEvent: (event) => {
-        const message = pick(event)
-        if (message) onMessageRef.current(message)
-      }
-    })
-  }, [client, skip, storeId])
-
-  return { realtime }
-}
+/**
+ * Listens to the messages the store's WhatsApp sends (recipient and text). Same
+ * permission and storage rules as the incoming ones.
+ * @param root0 Options.
+ * @param root0.storeId Active store.
+ * @param root0.skip Do not listen (no permission, no store).
+ * @param root0.onMessage Receives each sent message.
+ * @returns Realtime channel state.
+ */
+export const useWhatsappOutgoingMessages = ({
+  storeId, skip = false, onMessage
+}: { storeId: string | null, skip?: boolean, onMessage: (message: WhatsappOutgoingMessage) => void }) =>
+  useWhatsappMessageNotices({ eventType: 'MESSAGE_SENT', storeId, skip, onMessage })

@@ -1,13 +1,31 @@
 import { gql } from '@apollo/client'
 
 const RECEIPT_FIELDS = `
-  id number thirdPartyId supplierName purchaseOrderId status receivedAt accountingDate notes cost createdBy reversedBy reversedAt reverseReason
-  lines { id lineNo purchaseOrderLineId unitType unitId unitName qty unitCost cost qtyInvoiced qtyReturned lotCode expiresAt }
+  id number thirdPartyId supplierName purchaseOrderId purchaseOrderNumber status units invoicedUnits returnedUnits pendingUnits pendingValue billingStatus
+  receivedAt accountingDate notes cost createdBy reversedBy reversedAt reverseReason
+  lines { id lineNo purchaseOrderLineId unitType unitId unitName qty qtyOrdered unitCost cost qtyInvoiced qtyReturned qtyPending pendingValue lotCode expiresAt }
 `
 
 export const GET_GOODS_RECEIPTS = gql`
-  query goodsReceipts($status: String, $thirdPartyId: ID, $purchaseOrderId: ID, $limit: Int, $offset: Int) {
-    goodsReceipts(status: $status, thirdPartyId: $thirdPartyId, purchaseOrderId: $purchaseOrderId, limit: $limit, offset: $offset) { success message code total items { ${RECEIPT_FIELDS} } }
+  query goodsReceipts($status: String, $thirdPartyId: ID, $purchaseOrderId: ID, $search: String, $from: String, $to: String, $pendingInvoice: Boolean, $sort: String, $direction: String, $limit: Int, $offset: Int) {
+    goodsReceipts(status: $status, thirdPartyId: $thirdPartyId, purchaseOrderId: $purchaseOrderId, search: $search, from: $from, to: $to, pendingInvoice: $pendingInvoice, sort: $sort, direction: $direction, limit: $limit, offset: $offset) { success message code total items { ${RECEIPT_FIELDS} } }
+  }
+`
+export const GET_GOODS_RECEIPTS_SUMMARY = gql`
+  query goodsReceiptsSummary($thirdPartyId: ID, $purchaseOrderId: ID, $search: String, $from: String, $to: String, $pendingInvoice: Boolean) {
+    goodsReceiptsSummary(thirdPartyId: $thirdPartyId, purchaseOrderId: $purchaseOrderId, search: $search, from: $from, to: $to, pendingInvoice: $pendingInvoice) {
+      success message code summary { total posted reversed receivedValue pendingUnits pendingValue }
+    }
+  }
+`
+export const GET_GOODS_RECEIPT_MOVEMENTS = gql`
+  query goodsReceiptMovements($id: ID!) {
+    goodsReceiptMovements(id: $id) { success message code items { id kind unitType unitId unitName delta unitCost value createdAt reference note } }
+  }
+`
+export const GET_GOODS_RECEIPT = gql`
+  query goodsReceipt($id: ID!) {
+    goodsReceipt(id: $id) { success message code receipt { ${RECEIPT_FIELDS} } }
   }
 `
 export const GET_INVENTORY_VALUATIONS = gql`

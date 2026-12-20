@@ -14,8 +14,10 @@ import { useGetConfigurations } from '../useAppConfigurations/useGetConfiguratio
  * (pkg-components) read the very same context without depending on this one.
  */
 const CONTEXT_KEY = Symbol.for('app.dateFormat.context')
+/** Same idea for plain functions: pkg-components reads the current formatter from here. */
+const CURRENT_KEY = Symbol.for('app.dateFormat.current')
 
-type GlobalWithContext = typeof globalThis & { [CONTEXT_KEY]?: Context<DateFormatter> }
+type GlobalWithContext = typeof globalThis & { [CONTEXT_KEY]?: Context<DateFormatter>, [CURRENT_KEY]?: DateFormatter }
 
 const getDateFormatContext = (): Context<DateFormatter> => {
   const g = globalThis as GlobalWithContext
@@ -62,6 +64,7 @@ export const DateFormatProvider: ProviderComponent<DateFormatProviderProps> = ({
   const value = useMemo(() => {
     const formatter = createDateFormatter({ dateFormat, timezone, locale, hour12 })
     currentFormatter = formatter
+    ;(globalThis as GlobalWithContext)[CURRENT_KEY] = formatter
     return formatter
   }, [dateFormat, timezone, locale, hour12])
   return createElement(DateFormatContext.Provider, { value }, children)

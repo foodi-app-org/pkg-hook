@@ -102,7 +102,8 @@ describe('suggestColumnMapping', () => {
     const suggestion = suggestColumnMapping(headers)
     expect(suggestion.mapping).toEqual(['name', 'barcode', 'sku', 'category', 'salePrice', 'unitCost', 'quantity', 'supplier', 'supplierSku', 'taxCode', null, null])
     expect(suggestion.unknownColumns).toEqual([10, 11])
-    expect(suggestion.missingFields).toEqual([])
+    // Las columnas de compra (D-01) son opcionales: si el archivo no las trae quedan sin asociar.
+    expect(suggestion.missingFields).toEqual(['purchaseTaxCode', 'costIncludesTax'])
   })
 
   it('reconoce la plantilla anterior', () => {
@@ -110,7 +111,7 @@ describe('suggestColumnMapping', () => {
     const suggestion = suggestColumnMapping(headers)
     expect(suggestion.mapping).toEqual(['name', 'salePrice', 'unitCost', 'quantity', null, null, 'category', 'barcode', null, 'taxCode'])
     expect(suggestion.unknownColumns).toEqual([4, 5, 8])
-    expect(suggestion.missingFields).toEqual(['sku', 'supplier', 'supplierSku'])
+    expect(suggestion.missingFields).toEqual(['sku', 'supplier', 'supplierSku', 'purchaseTaxCode', 'costIncludesTax'])
   })
 
   it('con encabezados desconocidos no asocia nada y falta el nombre', () => {
@@ -149,5 +150,35 @@ describe('buildImportRows', () => {
     expect(productImportKey({ ...parsed, rows: parsed.rows.map(row => [...row]) }, [...mapping])).toBe(key)
     expect(productImportKey({ ...parsed, rows: [...parsed.rows.slice(0, 3), ['Sal', '12', '801', '3.0', '']] }, mapping)).not.toBe(key)
     expect(productImportKey(parsed, ['name', 'barcode', 'salePrice', 'quantity', null])).not.toBe(key)
+  })
+})
+
+describe('impuesto de compra (D-01)', () => {
+  it('un .xlsx real con «IVA de compra» y «Costo incluye IVA» llega al servidor separado del impuesto de venta', async () => {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['Nombre', 'Costo unitario', 'Cantidad', 'Proveedor', 'Impuesto', 'IVA de compra', 'Costo incluye IVA'],
+      ['Arroz', '11900', '10', 'Andina', 'IVA 19%', 'IVA 5%', 'Sí'],
+      ['Frijol', '10000', '4', 'Andina', 'IVA 19%', '', '']
+    ])
+    const parsed = await parseProductImportFile(workbookFile('compra.xlsx', sheet))
+    const { mapping } = suggestColumnMapping(parsed.headers)
+    expect(mapping).toEqual(['name', 'unitCost', 'quantity', 'supplier', 'taxCode', 'purchaseTaxCode', 'costIncludesTax'])
+    expect(buildImportRows(parsed, mapping)).toEqual([
+      { rowNumber: 2, name: 'Arroz', unitCost: '11900', quantity: 10, supplier: 'Andina', taxCode: 'IVA 19%', purchaseTaxCode: 'IVA 5%', costIncludesTax: 'Sí' },
+      // Vacío viaja como null: «no declarado», nunca «sin IVA» ni el impuesto de venta.
+      { rowNumber: 3, name: 'Frijol', unitCost: '10000', quantity: 4, supplier: 'Andina', taxCode: 'IVA 19%', purchaseTaxCode: null, costIncludesTax: null }
+    ])
+  })
+
+  it('«IVA» a secas sigue siendo el impuesto de venta', () => {
+    expect(suggestColumnMapping(['Nombre', 'IVA']).mapping).toEqual(['name', 'taxCode'])
+  })
+})
+
+describe('plantilla oficial', () => {
+  // Encabezados de la plantilla que entrega el servidor (front-back-server/src/modules/product_imports/application/import-template.ts).
+  const TEMPLATE_HEADERS = ['Nombre *', 'Código de barras', 'Referencia (SKU)', 'Categoría', 'Precio de venta', 'Costo unitario', 'Cantidad', 'Proveedor', 'Referencia del proveedor', 'Impuesto', 'IVA de compra', 'Costo incluye IVA']
+  it('cada columna de la plantilla se asocia sola a su campo (la referencia SKU no se pierde)', () => {
+    expect(suggestColumnMapping(TEMPLATE_HEADERS).mapping).toEqual(['name', 'barcode', 'sku', 'category', 'salePrice', 'unitCost', 'quantity', 'supplier', 'supplierSku', 'taxCode', 'purchaseTaxCode', 'costIncludesTax'])
   })
 })

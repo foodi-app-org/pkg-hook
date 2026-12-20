@@ -85,8 +85,12 @@ export interface GeneralLedger {
   from: string
   to: string
   openingBalance: string
+  /** Primeros movimientos del periodo (límite del backend), del más antiguo al más reciente. */
   movements: GeneralLedgerMovement[]
+  /** Saldo al cierre del periodo completo, aunque `movements` venga limitado. */
   closingBalance: string
+  /** Asientos del periodo que mueven la cuenta: mayor que `movements.length` si la lista está limitada. */
+  totalMovements: number
 }
 
 export interface AccountingRange {

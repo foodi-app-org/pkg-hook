@@ -40,7 +40,7 @@ export const TRIAL_BALANCE = gql`
 export const GENERAL_LEDGER = gql`
   query generalLedger($accountId: ID!, $from: String, $to: String, $limit: Int) {
     generalLedger(accountId: $accountId, from: $from, to: $to, limit: $limit) {
-      accountId code name normalSide from to openingBalance closingBalance
+      accountId code name normalSide from to openingBalance closingBalance totalMovements
       movements { entryId number accountingDate description debit credit balance }
     }
   }
