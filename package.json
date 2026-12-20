@@ -70,5 +70,14 @@
     "build:types": "tsc -p . --rootDir src --declaration --emitDeclarationOnly --noCheck --outDir dist"
   },
   "types": "dist/index.d.ts",
-  "version": "1.14.8"
+  "version": "1.14.8",
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "!**/*.test.ts",
+    "!**/*.test.tsx",
+    "!**/.env*",
+    "!**/*.map"
+  ]
 }

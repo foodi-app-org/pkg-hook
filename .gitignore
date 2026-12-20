@@ -312,3 +312,7 @@ storybook-static
 
 #next
 /.next/
+.env
+.env.*
+!.env.example
+!**/.env.local.example
