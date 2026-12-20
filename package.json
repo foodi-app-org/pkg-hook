@@ -4,7 +4,7 @@
     "js-cookie": "3.0.5",
     "lodash": "4.17.23",
     "qrcode": "1.5.4",
-    "typesdefs": "^1.0.9",
+    "typesdefs": "1.0.9",
     "xlsx": "0.18.5"
   },
   "devDependencies": {
