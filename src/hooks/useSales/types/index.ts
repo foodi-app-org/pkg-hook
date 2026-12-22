@@ -1,7 +1,8 @@
 import { TypeDiscount } from '../helpers/apply-discount-to-cart.utils'
 import { SalesActionTypes } from '../helpers/constants'
+import type { StockOriginChoice } from '../helpers/stock-origin.utils'
 
-import type { FreshProduct } from '../helpers/pricing-mismatch.utils'
+import type { FreshProduct, StockFields } from '../helpers/pricing-mismatch.utils'
 import type { Product } from 'typesdefs'
 /**
  * Basic notification payload used across hook
@@ -107,10 +108,13 @@ export type SalesReducerAction =
     | { type: SalesActionTypes.REMOVE_ALL_PRODUCTS }
     /** H7: producto fresco por pId (su `taxPreview`) tras un `pricing.mismatch`. */
     | { type: SalesActionTypes.REFRESH_TAX_FIELDS; payload: ReadonlyMap<string, FreshProduct> }
+    /** Existencias por pId; no cambia precios ni cantidades. */
+    | { type: SalesActionTypes.REFRESH_STOCK_FIELDS; payload: ReadonlyMap<string, StockFields> }
     | { type: SalesActionTypes.TOGGLE_FREE_PRODUCT; payload: { pId: string } }
+    | { type: SalesActionTypes.SET_STOCK_ORIGIN; payload: StockOriginChoice }
     | { type: SalesActionTypes.TOGGLE_EDITING_PRODUCT; payload: { payload: { pId: string } } }
     | { type: SalesActionTypes.INCREMENT; id: string }
-    | { type: SalesActionTypes.PUT_COMMENT; payload: string, value: string }
+    | { type: SalesActionTypes.PUT_COMMENT; payload: string; /** El texto sale de `values.comment`; solo informativo. */ value?: string }
     | { type: SalesActionTypes.PUT_EXTRA_PRODUCTS_AND_OPTIONAL_PRODUCT; payload: string; dataOptional?: OptionalGroup[]; dataExtra?: ExtraItem[] }
     | { type: SalesActionTypes.PRICE_RANGE; payload: number }
     | { type: SalesActionTypes.SORT; payload: string }

@@ -132,7 +132,8 @@ export const cartToTableItems = (products: ReadonlyArray<{
   comment?: unknown
   dataExtra?: Array<{ exPid?: unknown; quantity?: unknown }> | null
   dataOptional?: unknown
-}>): Array<{ pId: string; quantity: number; extras: Array<{ exPid: string; quantity: number }>; optionals: unknown[]; comment?: string }> =>
+  stockOrigin?: string | null
+}>): Array<{ pId: string; quantity: number; extras: Array<{ exPid: string; quantity: number }>; optionals: unknown[]; comment?: string; stockOrigin?: string }> =>
   products
     .filter(product => typeof product?.pId === 'string' && Number(product.ProQuantity) >= 1)
     .map(product => {
@@ -145,6 +146,7 @@ export const cartToTableItems = (products: ReadonlyArray<{
           .filter(extra => typeof extra?.exPid === 'string' && Number(extra.quantity) >= 1)
           .map(extra => ({ exPid: String(extra.exPid), quantity: Math.trunc(Number(extra.quantity)) })),
         optionals: filterSelectedOptionals(product.dataOptional as never) ?? [],
-        ...(comment !== '' ? { comment } : {})
+        ...(comment !== '' ? { comment } : {}),
+        ...(product.stockOrigin ? { stockOrigin: product.stockOrigin } : {})
       }
     })

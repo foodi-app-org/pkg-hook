@@ -64,6 +64,8 @@ export interface SaleCartLine {
   dataOptional?: readonly SelectableOptionalGroup[] | null
   ProPrice?: unknown
   free?: boolean | null
+  /** Origen elegido para la línea; sin él, el servidor toma las unidades más antiguas. */
+  stockOrigin?: string | null
 }
 
 export const toSaleLineInput = (product: SaleCartLine): Record<string, unknown> => ({
@@ -79,5 +81,7 @@ export const toSaleLineInput = (product: SaleCartLine): Record<string, unknown> 
   dataOptional: filterSelectedOptionals(product?.dataOptional),
   // Real unit price; `free` tells the backend it is a courtesy (reducer already set ProPrice 0).
   ProPrice: product.ProPrice,
-  free: Boolean(product?.free)
+  free: Boolean(product?.free),
+  // Solo cuando alguien eligió: un servidor sin existencias por origen rechazaría el campo.
+  ...(product?.stockOrigin ? { stockOrigin: product.stockOrigin } : {})
 })

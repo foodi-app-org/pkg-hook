@@ -605,6 +605,7 @@ mutation registerSalesStore(
   $id: ID
   $tableId: ID, $tableSessionId: ID, $expectedTableSessionVersion: Int
   $pendingSaleId: ID
+  $expectedPendingSaleVersion: Int
   $discount: DiscountInput
   $idStore: ID
   $pCodeRef: String
@@ -622,6 +623,7 @@ mutation registerSalesStore(
     id: $id
     tableId: $tableId, tableSessionId: $tableSessionId, expectedTableSessionVersion: $expectedTableSessionVersion
     pendingSaleId: $pendingSaleId
+    expectedPendingSaleVersion: $expectedPendingSaleVersion
     discount: $discount
     shoppingCartRefCode: $shoppingCartRefCode
     idStore: $idStore

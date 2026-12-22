@@ -42,6 +42,8 @@ export interface PendingOrder {
   /** Optional cashier-facing label, e.g. "mesa 12" or "cliente vuelve". */
   reference?: string
   total: number
+  /** Impuesto que se suma a los productos (decimal); solo lo conoce el carrito al guardar. */
+  taxAdded?: string
   createdAt: string
   updatedAt: string
   syncStatus: PendingOrderSyncStatus
@@ -56,6 +58,8 @@ export interface CreatePendingOrderParams {
   products: Product[]
   values: PendingOrderValues
   total: number
+  /** Impuesto que se suma a los productos (decimal); solo lo conoce el carrito al guardar. */
+  taxAdded?: string
   discountType?: string | null
   discountPercent?: number
   discountAmount?: number

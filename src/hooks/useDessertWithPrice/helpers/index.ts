@@ -40,6 +40,35 @@ export const transformData = (dataExtra: ExtraItem[]): ExtraItem[] => {
   return transformedData
 }
 
+const units = (value: unknown): number => Math.max(0, Math.trunc(Number(value)) || 0)
+
+/** La línea muestra lo mismo que la última lectura del servidor: esa lectura es la que vio la persona. */
+export const matchesRead = (line: ExtraItem, read: ExtraItem): boolean =>
+  String(line.extraName ?? '') === String(read.extraName ?? '') &&
+  Number(line.extraPrice ?? 0) === Number(read.extraPrice ?? 0) &&
+  Boolean(line.manageStock) === Boolean(read.manageStock) &&
+  units(line.stock) === units(read.stock)
+
+/**
+ * Variables para guardar un complemento: solo lo que cambió, con el valor que vio quien edita. La existencia sin
+ * cambios no viaja: enviar la vieja volvería a ingresar lo que se vendió mientras tanto.
+ * @param exPid Complemento.
+ * @param line Línea del editor.
+ * @param read Lectura del servidor sobre la que se editó; sin ella se envía todo.
+ */
+export const buildExtraEdit = (exPid: string, line: ExtraItem, read?: ExtraItem) => {
+  const manageStock = Boolean(line.manageStock)
+  const stock = units(line.stock)
+  const stockChanged = !read || stock !== units(read.stock)
+  return {
+    exPid,
+    ...(!read || line.extraName !== read.extraName ? { extraName: line.extraName, ...(read ? { expectedName: read.extraName } : {}) } : {}),
+    ...(!read || Number(line.extraPrice) !== Number(read.extraPrice) ? { extraPrice: Number(line.extraPrice), ...(read ? { expectedPrice: Number(read.extraPrice ?? 0) } : {}) } : {}),
+    ...(!read || manageStock !== Boolean(read.manageStock) ? { manageStock } : {}),
+    ...(manageStock && stockChanged ? { stock, ...(read ? { expectedStock: units(read.stock) } : {}) } : {})
+  }
+}
+
 export const MAX_INTEGER = 999999999999.99
 
 export const isWithinRange = (num: number): boolean => {

@@ -87,9 +87,9 @@ export const useCreateDeliveryTime = ({
             minutes > 60
         ) {
             sendNotification({
-              description: 'El tiempo de entrega debe estar entre 1 y 60 minutos.',
-              title: '',
-              backgroundColor: ''
+              description: 'Elige un tiempo entre 1 y 60 minutos.',
+              title: 'Tiempo de entrega inválido',
+              backgroundColor: 'warning'
             })
             return
         }
@@ -103,18 +103,25 @@ export const useCreateDeliveryTime = ({
 
             const result = data?.createDeliveryTime
 
-            sendNotification({
-              description: result?.message ||
-                'An error occurred while creating the delivery time.',
-              title: '',
-              backgroundColor: ''
-            })
+            if (result?.success) {
+                sendNotification({
+                    title: 'Tiempo de entrega actualizado',
+                    description: `Tus clientes verán un tiempo estimado de ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}.`,
+                    backgroundColor: 'success'
+                })
+                return
+            }
 
+            sendNotification({
+                title: 'No se pudo guardar',
+                description: result?.message || 'Intenta actualizar el tiempo de entrega nuevamente.',
+                backgroundColor: 'error'
+            })
         } catch {
             sendNotification({
-              description: 'An error occurred while creating the delivery time.',
-              title: '',
-              backgroundColor: ''
+                title: 'No se pudo guardar',
+                description: 'Intenta actualizar el tiempo de entrega nuevamente.',
+                backgroundColor: 'error'
             })
         }
     }

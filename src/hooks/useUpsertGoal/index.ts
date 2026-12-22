@@ -4,7 +4,8 @@ import { gql, useMutation } from '@apollo/client'
 import type { SendNotificationFn } from 'typesdefs'
 
 type UpsertGoalInput = {
-    idStore: string
+    /** Opcional: el servidor usa el comercio de la sesión. */
+    idStore?: string
     dailyGoal: number
 }
 

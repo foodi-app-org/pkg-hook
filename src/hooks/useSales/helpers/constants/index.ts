@@ -11,6 +11,8 @@ export enum SalesActionTypes {
     CANCEL_UPDATE_QUANTITY_EDITING_PRODUCT = 'CANCEL_UPDATE_QUANTITY_EDITING_PRODUCT',
     REMOVE_ALL_PRODUCTS = 'REMOVE_ALL_PRODUCTS',
     TOGGLE_FREE_PRODUCT = 'TOGGLE_FREE_PRODUCT',
+    /** Elige de qué origen salen las unidades de una línea; `stockOrigin: null` = automático. */
+    SET_STOCK_ORIGIN = 'SET_STOCK_ORIGIN',
     TOGGLE_EDITING_PRODUCT = 'TOGGLE_EDITING_PRODUCT',
     INCREMENT = 'INCREMENT',
     DECREMENT = 'DECREMENT',
@@ -23,7 +25,9 @@ export enum SalesActionTypes {
     RESTORE_PENDING_ORDER = 'RESTORE_PENDING_ORDER',
     ADJUST_LINE_QUANTITY = 'ADJUST_LINE_QUANTITY',
     /** H7: impuesto efectivo refrescado tras un `pricing.mismatch`. */
-    REFRESH_TAX_FIELDS = 'REFRESH_TAX_FIELDS'
+    REFRESH_TAX_FIELDS = 'REFRESH_TAX_FIELDS',
+    /** Existencias y control de inventario que llegaron por el evento de disponibilidad. */
+    REFRESH_STOCK_FIELDS = 'REFRESH_STOCK_FIELDS'
     
 }
 

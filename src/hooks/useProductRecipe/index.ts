@@ -38,6 +38,7 @@ export function useProductRecipe (productId: string | null) {
 
 /**
  * Guardar crea una versión nueva; las ventas pasadas conservan su costo.
+ * `expectedVersion` es la versión que vio la persona (0 = sin receta): si otra la cambió, se rechaza con RECIPE_CHANGED.
  * @returns Mutaciones de guardar y quitar la receta.
  */
 export function useProductRecipeMutations () {
@@ -45,10 +46,10 @@ export function useProductRecipeMutations () {
   const [save, saveState] = useMutation(SAVE_PRODUCT_RECIPE, { refetchQueries })
   const [remove, removeState] = useMutation(REMOVE_PRODUCT_RECIPE, { refetchQueries })
   return {
-    saveProductRecipe: async (productId: string, lines: Array<{ ingredientId: string, qty: number }>): Promise<RecipeResult | undefined> =>
-      (await save({ variables: { productId, lines } })).data?.saveProductRecipe,
-    removeProductRecipe: async (productId: string): Promise<RecipeResult | undefined> =>
-      (await remove({ variables: { productId } })).data?.removeProductRecipe,
+    saveProductRecipe: async (productId: string, lines: Array<{ ingredientId: string, qty: number }>, expectedVersion?: number): Promise<RecipeResult | undefined> =>
+      (await save({ variables: { productId, lines, expectedVersion } })).data?.saveProductRecipe,
+    removeProductRecipe: async (productId: string, expectedVersion?: number): Promise<RecipeResult | undefined> =>
+      (await remove({ variables: { productId, expectedVersion } })).data?.removeProductRecipe,
     saving: saveState.loading || removeState.loading
   }
 }

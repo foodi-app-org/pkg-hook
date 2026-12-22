@@ -1,7 +1,7 @@
 import { useApolloClient, useLazyQuery } from '@apollo/client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { blankDraft, checkoutTotals, draftFor, makeInput, numberMoney } from './money'
+import { blankDraft, checkoutTotals, makeInput, missingMethodMessage, nextDeliverySelection, numberMoney, resolveDeliveryDraft, type DeliverySelectionAction } from './money'
 import { subscribeDeliveryCatalog } from '../useDeliveryManagement/catalog-events'
 import { catalogChanged } from './catalog-sync'
 import { GET_DELIVERY_METHODS, QUOTE_SALE_DELIVERY, GET_SALE_DELIVERY } from './queries'
@@ -9,6 +9,7 @@ import { GET_DELIVERY_METHODS, QUOTE_SALE_DELIVERY, GET_SALE_DELIVERY } from './
 import type { DeliveryDraft, DeliveryInput, DeliveryMethod, DeliveryQuote, DeliveryTotals } from './types'
 export type { DeliveryMode, DeliveryDraft, DeliveryMethod, DeliveryQuote, DeliveryInput, DeliveryTotals } from './types'
 export { GET_DELIVERY_METHODS, QUOTE_SALE_DELIVERY, GET_SALE_DELIVERY, REGISTER_SALE_WITH_DELIVERY } from './queries'
+export { pendingDeliveryValue, restoreNeedsSelection } from './money'
 const errorText = (e: unknown) => e instanceof Error ? e.message : 'No fue posible consultar el domicilio'
 
 
@@ -70,12 +71,12 @@ export function useDeliveryQuote(input: DeliveryInput|null, key: string) {
  */
 export function useDeliveryCheckout({storeId,enabled=true,net,hasItems,tip=0}:{storeId:string;enabled?:boolean;net:number;hasItems:boolean;tip?:number}) {
   const catalog=useDeliveryMethods(storeId,enabled)
-  const [selection,setSelection]=useState<{storeId:string;draft:DeliveryDraft;explicit:boolean}>({storeId:'',draft:blankDraft(),explicit:false})
-  const scoped=selection.storeId===storeId?selection:{storeId,draft:blankDraft(),explicit:false}
-  const defaultMethod=catalog.methods.find(m=>m.mode==='NONE')
-  const draft=scoped.draft.methodId||scoped.explicit?scoped.draft:defaultMethod?draftFor(defaultMethod):scoped.draft
+  const [selection,setSelection]=useState<{storeId:string;draft:DeliveryDraft;requireSelection:boolean}>({storeId:'',draft:blankDraft(),requireSelection:false})
+  const scoped=selection.storeId===storeId?selection:{storeId,draft:blankDraft(),requireSelection:false}
+  // Sin modalidad elegida (incluida una orden retomada sin domicilio) se usa «Sin domicilio», salvo que la orden lo cobrara.
+  const draft=resolveDeliveryDraft(scoped.draft,catalog.methods,scoped.requireSelection)
   const method=catalog.methods.find(m=>m.id===draft.methodId)
-  const prepared=useMemo(()=>{try{return {input:method?makeInput(method,draft):null,error:method?'':'Selecciona una modalidad de entrega'}}catch(e){return {input:null,error:errorText(e)}}},[method,draft.methodId,draft.customerFee,draft.providerCost,draft.providerName,draft.providerRef])
+  const prepared=useMemo(()=>{try{return {input:method?makeInput(method,draft):null,error:method?'':missingMethodMessage(scoped.requireSelection)}}catch(e){return {input:null,error:errorText(e)}}},[method,scoped.requireSelection,draft.methodId,draft.customerFee,draft.providerCost,draft.providerName,draft.providerRef])
   const key=enabled&&hasItems&&prepared.input?JSON.stringify([catalog.catalogKey,prepared.input]):''
   const quoted=useDeliveryQuote(prepared.input,key)
   const quote=quoted.quote
@@ -85,11 +86,12 @@ export function useDeliveryCheckout({storeId,enabled=true,net,hasItems,tip=0}:{s
   const pending=quoted.pending
   const error=catalog.error||prepared.error||quoted.error||amountsError
   const ready=Boolean(enabled&&hasItems&&quote&&totals&&!error&&!catalog.loading&&!pending)
-  const select=useCallback((id:string)=>{const m=catalog.methods.find(x=>x.id===id);setSelection({storeId,draft:m?draftFor(m):blankDraft(),explicit:true});invalidate()},[catalog.methods,storeId,invalidate])
-  const edit=(field:Exclude<keyof DeliveryDraft,'methodId'>,value:string)=>{setSelection({storeId,draft:{...draft,[field]:value},explicit:true});invalidate()}
-  const reset=useCallback(()=>{setSelection({storeId,draft:blankDraft(),explicit:false});invalidate()},[storeId,invalidate])
-  const restore=useCallback((saved:DeliveryDraft|null,requireSelection=false)=>{const clean=blankDraft();if(saved&&typeof saved==='object')for(const k of Object.keys(clean) as (keyof DeliveryDraft)[])if(typeof saved[k]==='string')clean[k]=saved[k];setSelection({storeId,draft:clean,explicit:requireSelection||Boolean(clean.methodId)});invalidate()},[storeId,invalidate])
-  return { ...catalog,draft,method,quote,totals,posCharge,ready,pending,error,select,edit,reset,restore,retry:()=>{catalog.refresh();invalidate()},input:ready?prepared.input:null,blockingMessage:ready?'':catalog.loading?'Cargando modalidades de domicilio…':pending?'Cotizando domicilio…':error||'Confirma la modalidad de entrega' }
+  const apply=useCallback((action:DeliverySelectionAction)=>{setSelection(prev=>({storeId,...nextDeliverySelection(prev.storeId===storeId?prev:{draft:blankDraft(),requireSelection:false},action)}));invalidate()},[storeId,invalidate])
+  const select=useCallback((id:string)=>apply({type:'select',method:catalog.methods.find(x=>x.id===id)}),[catalog.methods,apply])
+  const edit=(field:Exclude<keyof DeliveryDraft,'methodId'>,value:string)=>apply({type:'edit',draft,field,value})
+  const reset=useCallback(()=>apply({type:'reset'}),[apply])
+  const restore=useCallback((saved:DeliveryDraft|null,requireSelection=false)=>apply({type:'restore',saved,requireSelection}),[apply])
+  return { ...catalog,draft,method,quote,totals,posCharge,requireSelection:scoped.requireSelection,ready,pending,error,select,edit,reset,restore,retry:()=>{catalog.refresh();invalidate()},input:ready?prepared.input:null,blockingMessage:ready?'':catalog.loading?'Cargando modalidades de domicilio…':pending?'Cotizando domicilio…':error||'Confirma la modalidad de entrega' }
 }
 export type DeliveryCheckout = ReturnType<typeof useDeliveryCheckout>
 

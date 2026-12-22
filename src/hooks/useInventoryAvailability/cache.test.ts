@@ -21,6 +21,14 @@ describe('applyAvailability', () => {
     expect(read()).toMatchObject({ availableStock: 5, reservedStock: 7, stock: 12 })
   })
 
+  it('aplica el cambio de modo de inventario hecho en otro equipo', () => {
+    const query = gql`query { products { pId stock manageStock } }`
+    const cache = new InMemoryCache({ typePolicies: { ProductFood: { keyFields: product => `ProductFood:${(product as { pId: string }).pId}` } } })
+    cache.writeQuery({ query, data: { products: [{ __typename: 'ProductFood', pId: 'combo', stock: 12, manageStock: true }] } })
+    applyAvailability(cache, [{ ...unit(0, 0), onHand: 0, managed: false }], 3, new Map())
+    expect(cache.readQuery<any>({ query })!.products[0]).toMatchObject({ manageStock: false, stock: 0 })
+  })
+
   it('ignora eventos duplicados o más viejos', () => {
     const { cache, read } = setup()
     const versions = new Map<string, number>()
@@ -170,5 +178,46 @@ describe('unidades eliminadas del catálogo', () => {
     expect(() => notifyCatalogUnitsRemoved(cache, [{ unitType: 'EXTRA', unitId: 'ex-1' }])).not.toThrow()
     expect(ok).toHaveBeenCalledTimes(1)
     offBad(); offOk()
+  })
+})
+
+describe('aviso de disponibilidad a la venta abierta', () => {
+  const { onUnitsAvailability } = jest.requireActual('./cache') as typeof import('./cache')
+
+  it('entrega también lo que no está en caché y descarta versiones viejas', () => {
+    const { cache } = setup()
+    const versions = new Map<string, number>()
+    const listener = jest.fn()
+    const stop = onUnitsAvailability(listener)
+    const ghost = { ...unit(1, 1), unitId: 'ghost' }
+    applyAvailability(cache, [ghost], 5, versions)
+    applyAvailability(cache, [ghost], 4, versions)
+    expect(listener.mock.calls).toEqual([[[ghost]]])
+    stop()
+    applyAvailability(cache, [ghost], 6, versions)
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('unidades apartadas en el evento en vivo', () => {
+  const HELD = gql`query Held { productFoodsOne { pId reservedStock blockedStock } }`
+  const read = (events: Array<{ version: number, reserved: number, blocked?: number | null }>) => {
+    const cache = new InMemoryCache({ typePolicies: { ProductFood: { keyFields: ['pId'] } } })
+    cache.writeQuery({ query: HELD, data: { productFoodsOne: { __typename: 'ProductFood', pId: 'p1', reservedStock: 0, blockedStock: 1 } } })
+    const versions = new Map<string, number>()
+    for (const { version, ...values } of events) {
+      applyAvailability(cache, [{ unitType: 'PRODUCT', unitId: 'p1', onHand: 10, available: 5, shortage: 0, managed: true, ...values }], version, versions)
+    }
+    return (cache.readQuery({ query: HELD }) as { productFoodsOne: unknown }).productFoodsOne
+  }
+
+  it('escribe lo apartado, también cuando vuelve a cero', () => {
+    expect(read([{ version: 1, reserved: 5, blocked: 4 }])).toMatchObject({ reservedStock: 5, blockedStock: 4 })
+    expect(read([{ version: 1, reserved: 5, blocked: 4 }, { version: 2, reserved: 1, blocked: 0 }])).toMatchObject({ reservedStock: 1, blockedStock: 0 })
+  })
+
+  it('un servidor anterior no lo envía: conserva el valor leído', () => {
+    expect(read([{ version: 1, reserved: 5 }])).toMatchObject({ reservedStock: 5, blockedStock: 1 })
+    expect(read([{ version: 1, reserved: 5, blocked: null }])).toMatchObject({ blockedStock: 1 })
   })
 })

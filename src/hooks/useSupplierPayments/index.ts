@@ -5,7 +5,7 @@ import type { PurchaseResult } from '../usePurchases'
 /** Referencia estable: `?? []` crearía un arreglo nuevo por render y dispararía efectos en bucle. */
 const EMPTY_LIST: never[] = []
 
-const PAYMENT_FIELDS = 'id number thirdPartyId supplierName method amount applied unapplied accountingDate reference status createdBy voidReason applications { id invoiceId invoiceNumber amount status }'
+const PAYMENT_FIELDS = 'id number thirdPartyId supplierName method amount applied unapplied accountingDate reference status createdBy voidReason sessionId applications { id invoiceId invoiceNumber amount status advanceBatch }'
 
 const GET_SUPPLIER_PAYMENTS = gql`
   query supplierPayments($thirdPartyId: ID, $limit: Int, $offset: Int) {
@@ -34,7 +34,7 @@ const APPLY_SUPPLIER_ADVANCE = gql`
   mutation applySupplierAdvance($paymentId: ID!, $idempotencyKey: String, $applications: [PaymentApplicationInput!]!) { applySupplierAdvance(paymentId: $paymentId, idempotencyKey: $idempotencyKey, applications: $applications) { success message code payment { ${PAYMENT_FIELDS} } } }
 `
 const VOID_SUPPLIER_PAYMENT = gql`
-  mutation voidSupplierPayment($id: ID!, $reason: String!) { voidSupplierPayment(id: $id, reason: $reason) { success message code payment { ${PAYMENT_FIELDS} } } }
+  mutation voidSupplierPayment($id: ID!, $reason: String!, $returnSessionId: ID, $advanceBatch: ID) { voidSupplierPayment(id: $id, reason: $reason, returnSessionId: $returnSessionId, advanceBatch: $advanceBatch) { success message code cashReturned payment { ${PAYMENT_FIELDS} } } }
 `
 
 export interface SupplierPayment {
@@ -51,7 +51,10 @@ export interface SupplierPayment {
   status: 'POSTED' | 'VOIDED'
   createdBy: string
   voidReason: string | null
-  applications: Array<{ id: string, invoiceId: string, invoiceNumber: number | null, amount: string, status: string }>
+  /** Caja de donde salió el efectivo; nulo por banco. */
+  sessionId?: string | null
+  /** `advanceBatch`: anticipo aplicado después del pago; las de un mismo lote se deshacen juntas. */
+  applications: Array<{ id: string, invoiceId: string, invoiceNumber: number | null, amount: string, status: string, advanceBatch?: string | null }>
 }
 
 export interface SupplierPayable {
@@ -198,7 +201,8 @@ export const useSupplierPaymentLedger = (paymentId: string | null, { skip = fals
   return { entries: (data?.journalEntries ?? EMPTY_LIST) as SupplierPaymentLedgerEntry[], loading, errorMessage: error?.message ?? unresolved, refetch }
 }
 
-type PaymentResult = PurchaseResult & { payment: SupplierPayment | null }
+/** `cashReturned`: false si la caja ya había revertido ese efectivo y no volvió a entrar. */
+type PaymentResult = PurchaseResult & { payment: SupplierPayment | null, cashReturned?: boolean | null }
 
 /**
  * Normaliza la respuesta de una mutación con `errorPolicy: 'all'`: el cliente no lanza ante errores GraphQL.
@@ -232,7 +236,9 @@ export const useSupplierPaymentMutations = () => {
     } } }), 'paySupplier'),
     applySupplierAdvance: async (paymentId: string, applications: Array<{ invoiceId: string, amount: string }>, idempotencyKey?: string) =>
       settlePayment(await apply({ variables: { paymentId, applications, idempotencyKey } }), 'applySupplierAdvance'),
-    voidSupplierPayment: async (id: string, reason: string) => settlePayment(await voidPayment({ variables: { id, reason } }), 'voidSupplierPayment'),
+    /** `returnSessionId`: caja abierta de quien anula cuando la del pago ya se cerró. `advanceBatch`: deshace solo ese anticipo aplicado. */
+    voidSupplierPayment: async (id: string, reason: string, options: { returnSessionId?: string | null, advanceBatch?: string | null } = {}) =>
+      settlePayment(await voidPayment({ variables: { id, reason, returnSessionId: options.returnSessionId ?? null, advanceBatch: options.advanceBatch ?? null } }), 'voidSupplierPayment'),
     saving: payState.loading || applyState.loading || voidState.loading
   }
 }

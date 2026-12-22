@@ -1,4 +1,4 @@
-import { useMutation } from '@apollo/client'
+import { useApolloClient, useMutation } from '@apollo/client'
 import {
   useCallback,
   useEffect,
@@ -9,16 +9,19 @@ import {
 } from 'react'
 
 
+import { newCreateKey } from '../useCreateProduct/helpers/createKey'
 import { useDeleteExtraProductFoods } from '../useDeleteExtraProductFoods'
 import { notifyCatalogUnitsRemoved } from '../useInventoryAvailability/cache'
 import { useUpdateMultipleExtProduct } from '../useUpdateMultipleExtProduct'
 
 import {
+  buildExtraEdit,
   findNumbersExceedingRange,
   hasInvalidExtraNameLength,
   EXTRA_NAME_MIN_LENGTH,
   EXTRA_NAME_MAX_LENGTH,
   markEmptyRequiredFields,
+  matchesRead,
   transformData,
   updateErrorFieldByIndex
 } from './helpers'
@@ -34,6 +37,8 @@ interface UseDessertWithPriceProps {
   dataExtra?: Array<any>
   sendNotification?: SendNotificationFn
   setAlertBox?: SetAlertBoxFn
+  /** La pantalla pinta `pendingRemoval` y pide confirmar; sin esto, el aviso llega como notificación y no se elimina. */
+  asksOpenAccounts?: boolean
 }
 
 /**
@@ -41,6 +46,8 @@ interface UseDessertWithPriceProps {
  */
 interface ExtraLine {
   exPid?: string | number | null
+  /** Clave de alta de una línea sin guardar. */
+  createKey?: string
   extraName?: string
   extraPrice?: number | string
   exState?: boolean
@@ -72,8 +79,18 @@ const hasPersistedExPid = (line?: ExtraLine | null): boolean => {
   )
 }
 
+/**
+ * Da su clave de alta a cada línea sin guardar que aún no la tenga.
+ * @param state Líneas del editor.
+ */
+const withCreateKeys = (state: { Lines: ExtraLine[] }): { Lines: ExtraLine[] } =>
+  Array.isArray(state?.Lines) && state.Lines.some(line => line && !line.exPid && !line.createKey)
+    ? { ...state, Lines: state.Lines.map(line => line && !line.exPid && !line.createKey ? { ...line, createKey: newCreateKey() } : line) }
+    : state
+
 export const useDessertWithPrice = ({
   dataExtra = [],
+  asksOpenAccounts = false,
   sendNotification = ({
     title,
     description,
@@ -91,6 +108,14 @@ export const useDessertWithPrice = ({
     loading: false,
     exPid: null
   })
+  /** Complemento en cuentas abiertas: espera que la persona acepte que no se podrán cobrar. */
+  const [pendingRemoval, setPendingRemoval] = useState<{ index: number, exPid: string, message: string } | null>(null)
+  const confirmRemoval = async (): Promise<void> => {
+    if (!pendingRemoval) return
+    setPendingRemoval(null)
+    await handleRemove(pendingRemoval.index, pendingRemoval.exPid, true)
+  }
+  const cancelRemoval = (): void => { setPendingRemoval(null) }
   const [editExtraProductFoods] = useMutation(EDIT_EXTRA_PRODUCT_FOODS)
 
   const initialLine = useMemo<ExtraLine>(() => {
@@ -119,9 +144,25 @@ export const useDessertWithPrice = ({
   }, [initialLine])
   const transformedData = transformData(dataExtra)
 
-  const [LineItems, setLine] = useState<{ Lines: ExtraLine[] }>(
+  const [LineItems, setRawLine] = useState<{ Lines: ExtraLine[] }>(() => withCreateKeys(
     Array.isArray(dataExtra) && dataExtra.length > 0 ? { Lines: transformedData } : initialLineItems
-  )
+  ))
+  /** Toda línea nueva lleva su clave de alta desde que existe: quitar, mover o corregir líneas no la cambia. */
+  const setLine: React.Dispatch<React.SetStateAction<{ Lines: ExtraLine[] }>> = useCallback(next => {
+    setRawLine(current => withCreateKeys(typeof next === 'function' ? next(current) : next))
+  }, [])
+
+  const client = useApolloClient()
+  /** Lectura del servidor sobre la que se edita cada complemento guardado. */
+  const readsRef = useRef(new Map<string, ExtraLine>())
+  /** Complementos rechazados por un cambio ajeno: el siguiente intento parte de la lectura nueva. */
+  const changedRef = useRef(new Set<string>())
+  useEffect(() => {
+    for (const line of LineItems?.Lines ?? []) {
+      const read = hasPersistedExPid(line) ? dataExtra.find(item => String(item?.exPid) === String(line.exPid)) : undefined
+      if (read && matchesRead(line, read)) readsRef.current.set(String(line.exPid), { ...read })
+    }
+  }, [LineItems, dataExtra])
 
   const inputRefs = useRef(LineItems.Lines.map(() => { return createRef() }))
 
@@ -289,7 +330,7 @@ export const useDessertWithPrice = ({
     })
   }
 
-  const handleRemove = async (i: number, exPid?: string): Promise<void> => {
+  const handleRemove = async (i: number, exPid?: string, confirmOpenAccounts = false): Promise<void> => {
     // Lines without an exPid only exist on the client, so remove them locally.
     if (!exPid) {
       filterOneLine(i)
@@ -304,7 +345,8 @@ export const useDessertWithPrice = ({
       const { data } = await deleteExtraProductFoods({
         variables: {
           state: 1,
-          id: exPid
+          id: exPid,
+          ...(confirmOpenAccounts ? { confirmOpenAccounts } : {})
         },
         update: (cache: any, result: any) => {
           // Solo si el backend confirmó el borrado. Se elimina la entidad: toda lista que la
@@ -318,6 +360,10 @@ export const useDessertWithPrice = ({
       const success = res?.success
       const message = res?.message || ''
 
+      if (!success && asksOpenAccounts && (res?.errors ?? []).some((item: { type?: string }) => item?.type === 'EXTRA_CONFIRM_OPEN_ACCOUNTS')) {
+        setPendingRemoval({ index: i, exPid, message })
+        return
+      }
       if (!success) {
         sendNotification({
           title: 'Error',
@@ -362,7 +408,7 @@ export const useDessertWithPrice = ({
           exState: exState === true ? 1 : 0,
           extraName,
           manageStock: Boolean(manageStock),
-          stock: manageStock ? (Number(stock) || 1) : 0,
+          stock: manageStock ? (Number(stock) || 0) : 0,
           pId
         }
       })
@@ -386,17 +432,16 @@ export const useDessertWithPrice = ({
     setSelected({ exPid, loading: true })
     try {
       const findOneExtra = LineItems?.Lines?.find(x => { return x?.exPid === exPid })
-      const { extraName, extraPrice: price, manageStock, stock } = findOneExtra || {}
-      const extraPrice = price
+      if (changedRef.current.delete(exPid)) {
+        const fresh = dataExtra.find(item => String(item?.exPid) === exPid)
+        if (fresh) readsRef.current.set(exPid, { ...fresh })
+      }
+      const saved = readsRef.current.get(exPid)
       const { data } = await editExtraProductFoods({
-        variables: {
-          exPid,
-          extraName,
-          extraPrice,
-          manageStock: Boolean(manageStock),
-          stock: manageStock ? (Number(stock) || 1) : 0
-        },
-        update: (cache) => {
+        variables: buildExtraEdit(exPid, findOneExtra ?? {}, saved),
+        update: (cache, result) => {
+          // Un rechazo no cambió nada: la caché conserva lo que hay en el servidor.
+          if (!result.data?.editExtraProductFoods?.success) return
           cache.modify({
             fields: {
               ExtProductFoodsAll: () => {
@@ -412,8 +457,14 @@ export const useDessertWithPrice = ({
           description: data?.editExtraProductFoods?.message || '',
           backgroundColor: 'error'
         })
+        const types: unknown[] = (data?.editExtraProductFoods?.errors ?? []).map((item: { type?: string }) => item?.type)
+        if (types.includes('EXTRA_CHANGED') || types.includes('INVENTORY_STOCK_CHANGED')) {
+          changedRef.current.add(exPid)
+          await client.refetchQueries({ include: 'active' })
+        }
         return null
       }
+      if (findOneExtra) readsRef.current.set(exPid, { ...findOneExtra })
 
       sendNotification({
         title: 'Producto actualizado',
@@ -450,14 +501,14 @@ export const useDessertWithPrice = ({
     })
 
     // Luego, transformar los elementos filtrados
-    return filteredItems.map(({ exPid, extraPrice, exState, extraName, manageStock, stock }) => {
+    return filteredItems.map(({ createKey, extraPrice, exState, extraName, manageStock, stock }) => {
       return {
-        exPid,
+        createKey,
         extraPrice,
         exState: exState === true ? 1 : 0,
         extraName,
         manageStock: Boolean(manageStock),
-        stock: manageStock ? (Number(stock) || 1) : 0,
+        stock: manageStock ? (Number(stock) || 0) : 0,
         pId
       }
     })
@@ -516,7 +567,7 @@ export const useDessertWithPrice = ({
           exState: x.exState === true ? 1 : 0,
           extraName,
           manageStock: Boolean(x.manageStock),
-          stock: x.manageStock ? (Number(x.stock) || 1) : 0,
+          stock: x.manageStock ? (Number(x.stock) || 0) : 0,
           pId
         }
       })
@@ -528,7 +579,10 @@ export const useDessertWithPrice = ({
             setData: filteredItems
           }
         },
-        update: (cache: any) => {
+        update: (cache: any, result: any) => {
+          if (!result?.data?.updateMultipleExtProduct?.success) return
+          // Ya guardadas: si se vuelven a enviar es otra alta.
+          setLine(current => ({ ...current, Lines: current.Lines.map(({ createKey: _saved, ...line }) => line) }))
           cache.modify({
             fields: {
               ExtProductFoodsAll: () => {
@@ -546,6 +600,9 @@ export const useDessertWithPrice = ({
   const isLoading = loading
 
   return {
+    pendingRemoval,
+    confirmRemoval,
+    cancelRemoval,
     initialLine,
     inputRefs,
     selected,

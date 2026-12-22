@@ -67,6 +67,8 @@ export interface PurchaseOrder {
   closedBy: string | null
   closedAt: string | null
   closeReason: string | null
+  /** Versión del documento. */
+  updatedAt?: string | null
   createdAt: string
   lines: PurchaseOrderLine[]
 }
@@ -290,12 +292,13 @@ export const usePurchaseOrderMutations = () => {
   return {
     createPurchaseOrder: async (idempotencyKey: string, input: PurchaseOrderInput) =>
       (await create({ variables: { idempotencyKey, input: toPurchaseOrderInput(input) } })).data?.createPurchaseOrder as OrderResult,
-    updatePurchaseOrder: async (id: string, input: PurchaseOrderInput) =>
-      (await update({ variables: { id, input: toPurchaseOrderInput(input) } })).data?.updatePurchaseOrder as OrderResult,
-    approvePurchaseOrder: async (id: string) => (await approve({ variables: { id } })).data?.approvePurchaseOrder as OrderResult,
+    /** `expectedUpdatedAt`: versión que vio quien edita; si otra persona la cambió, el servidor responde PURCHASE_ORDER_CHANGED. */
+    updatePurchaseOrder: async (id: string, input: PurchaseOrderInput, expectedUpdatedAt?: string | null) =>
+      (await update({ variables: { id, input: toPurchaseOrderInput(input), expectedUpdatedAt } })).data?.updatePurchaseOrder as OrderResult,
+    approvePurchaseOrder: async (id: string, expectedUpdatedAt?: string | null) => (await approve({ variables: { id, expectedUpdatedAt } })).data?.approvePurchaseOrder as OrderResult,
     cancelPurchaseOrder: async (id: string, reason: string) => (await cancel({ variables: { id, reason } })).data?.cancelPurchaseOrder as OrderResult,
-    closePurchaseOrder: async (id: string, reason: string) => (await close({ variables: { id, reason } })).data?.closePurchaseOrder as OrderResult,
-    upsertSupplierProduct: async (input: { thirdPartyId: string, unitType: InventoryUnitType, unitId: string, supplierSku?: string | null, purchaseUnit?: string | null, conversionFactor?: number | null, preferred?: boolean, createOnly?: boolean }, { refetch = true } = {}) =>
+    closePurchaseOrder: async (id: string, reason: string, expectedUpdatedAt?: string | null) => (await close({ variables: { id, reason, expectedUpdatedAt } })).data?.closePurchaseOrder as OrderResult,
+    upsertSupplierProduct: async (input: { thirdPartyId: string, unitType: InventoryUnitType, unitId: string, supplierSku?: string | null, purchaseUnit?: string | null, conversionFactor?: number | null, preferred?: boolean, createOnly?: boolean, expectedUpdatedAt?: string }, { refetch = true } = {}) =>
       (await upsertSp({ variables: { input }, ...(refetch ? {} : { refetchQueries: [] }) })).data?.upsertSupplierProduct as PurchaseResult & { supplierProduct: SupplierProduct | null },
     removeSupplierProduct: async (id: string) => (await removeSp({ variables: { id } })).data?.removeSupplierProduct as PurchaseResult,
     saving: [createState, updateState, approveState, cancelState, closeState, upsertState, removeState].some(state => state.loading)

@@ -2,6 +2,7 @@ import { useApolloClient, useMutation, useQuery } from '@apollo/client'
 import { formatMinor, productMinor } from 'exact-cart-totals'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { createPendingOrderKey, NEW_ORDER_VERSION } from './helpers/pending-link.utils'
 import {
   clearPendingOrdersStorage,
   DEFAULT_PENDING_ORDERS_STORAGE_KEY,
@@ -55,17 +56,9 @@ interface MutationResult {
 }
 
 /** Carrito guardado: lo mismo que el POS necesita para restaurar la venta. */
-type Snapshot = Pick<PendingOrder, 'products' | 'values' | 'discountType' | 'discountPercent' | 'discountAmount' | 'customer'>
-
-const createPendingOrderId = (): string => {
-  const randomPart = Math.random().toString(36).slice(2, 10).toUpperCase()
-  return `pending_${Date.now()}_${randomPart}`
-}
-
-const createPendingTicket = (): string => {
-  const timePart = Date.now().toString(36).slice(-5).toUpperCase()
-  const randomPart = Math.random().toString(36).slice(2, 5).toUpperCase()
-  return `ESP-${timePart}${randomPart}`
+type Snapshot = Pick<PendingOrder, 'products' | 'values' | 'discountType' | 'discountPercent' | 'discountAmount' | 'customer'> & {
+  /** Impuesto que se suma a los productos: con él el servidor comprueba el total de la orden. */
+  taxAdded?: string
 }
 
 const toMoney = (value: unknown): number => {
@@ -132,7 +125,8 @@ const toInput = (order: Pick<PendingOrder, 'id' | 'ticket' | 'reference' | 'tota
     discountType: order.discountType ?? null,
     discountPercent: toMoney(order.discountPercent),
     discountAmount: toMoney(order.discountAmount),
-    customer: order.customer ?? null
+    customer: order.customer ?? null,
+    ...(order.taxAdded === undefined ? {} : { taxAdded: order.taxAdded })
   }
   return {
     id: order.id,
@@ -319,7 +313,7 @@ export const usePendingOrders = ({
     mutate: (options: Record<string, unknown>) => Promise<{ data?: Record<string, MutationResult> | null }>,
     field: string,
     variables: Record<string, unknown>,
-    options: { update?: (cache: CacheLike, result: MutationResult) => void, optimisticResponse?: Record<string, unknown>, touches?: string } = {}
+    options: { update?: (cache: CacheLike, result: MutationResult) => void, optimisticResponse?: Record<string, unknown>, touches?: string, onRejected?: () => void } = {}
   ): Promise<MutationResult | null> => {
     setBusy(true)
     if (options.touches) localWritesRef.current.set(options.touches, Date.now())
@@ -334,6 +328,7 @@ export const usePendingOrders = ({
       })
       const result = response.data?.[field] ?? null
       if (!result?.success) {
+        if (result) options.onRejected?.()
         onErrorRef.current?.(result?.message ?? 'No fue posible actualizar la lista de espera.')
         // CONFLICT / LOCKED: la versión en pantalla quedó vieja; se resincroniza.
         if (result?.code === 'CONFLICT' || result?.code === 'LOCKED' || result?.code === 'CLOSED') {
@@ -371,14 +366,23 @@ export const usePendingOrders = ({
     })()
   }, [data, run, saveMutation, storageKey])
 
-  const savePendingOrder = useCallback(async (params: CreatePendingOrderParams): Promise<PendingOrder | null> => {
+  /**
+   * Guarda una orden nueva. Si la respuesta se pierde, la orden pudo quedar guardada: reintentar con la misma
+   * `key` la actualiza con el carrito de ahora en lugar de crear otra.
+   * @param params Carrito y datos de la orden.
+   * @param key Id y ticket de la orden.
+   * @param onRejected El servidor respondió que no la guardó (no se llama si no hubo respuesta).
+   * @returns Orden guardada o null.
+   */
+  const savePendingOrder = useCallback(async (params: CreatePendingOrderParams, key: { id: string, ticket: string } = createPendingOrderKey(), onRejected?: () => void): Promise<PendingOrder | null> => {
     if (!Array.isArray(params?.products) || params.products.length === 0) {
       onErrorRef.current?.('No puedes enviar una venta vacía a la lista de espera.')
       return null
     }
-    const input = toInput({ id: createPendingOrderId(), ticket: createPendingTicket(), ...params, discountPercent: params.discountPercent ?? 0, discountAmount: params.discountAmount ?? 0 })
+    const input = toInput({ ...params, ...key, version: NEW_ORDER_VERSION, discountPercent: params.discountPercent ?? 0, discountAmount: params.discountAmount ?? 0 })
     const result = await run(saveMutation as never, 'savePendingSale', { input }, {
       touches: input.id,
+      onRejected,
       update: (cache, saved) => { if (saved.pendingSale) addToCachedLists(cache, saved.pendingSale) }
     })
     return result?.pendingSale ? fromServer(result.pendingSale) : null
@@ -413,7 +417,7 @@ export const usePendingOrders = ({
       // Reversible y sin efectos en stock: respuesta optimista (Apollo revierte si falla).
       const row = rowsRef.current.find(item => item.id === orderId)
       const reference = changes.reference?.trim() || null
-      const result = await run(referenceMutation as never, 'setPendingSaleReference', { id: orderId, reference }, {
+      const result = await run(referenceMutation as never, 'setPendingSaleReference', { id: orderId, reference, ...(row ? { expectedVersion: row.version } : {}) }, {
         touches: orderId,
         ...(row
           ? {
@@ -439,7 +443,7 @@ export const usePendingOrders = ({
       onErrorRef.current?.('La orden en espera no existe.')
       return null
     }
-    const merged = { ...existing, ...changes, id: existing.id, ticket: existing.ticket, version: existing.version }
+    const merged = { ...existing, ...changes, id: existing.id, ticket: existing.ticket, version: changes.version ?? existing.version }
     const result = await run(saveMutation as never, 'savePendingSale', { input: toInput(merged) }, { touches: orderId })
     return result?.pendingSale ? fromServer(result.pendingSale) : null
   }, [referenceMutation, run, saveMutation, updatePendingStatus])

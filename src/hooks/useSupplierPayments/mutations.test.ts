@@ -36,3 +36,18 @@ describe('useSupplierPaymentMutations: errorPolicy all', () => {
     await expect(useSupplierPaymentMutations().paySupplier('k1', input)).resolves.toBeUndefined()
   })
 })
+
+describe('useSupplierPaymentMutations: anulación', () => {
+  it('envía la caja que recibe el efectivo o el lote de anticipo; sin opciones, ninguno', async () => {
+    mockMutate.mockReset().mockResolvedValue({ data: { voidSupplierPayment: { success: true } } })
+    const { voidSupplierPayment } = useSupplierPaymentMutations()
+    await voidSupplierPayment('p1', 'x')
+    await voidSupplierPayment('p1', 'x', { returnSessionId: 'c2' })
+    await voidSupplierPayment('p1', 'x', { advanceBatch: 'b1' })
+    expect(mockMutate.mock.calls.map(([options]) => options.variables)).toEqual([
+      { id: 'p1', reason: 'x', returnSessionId: null, advanceBatch: null },
+      { id: 'p1', reason: 'x', returnSessionId: 'c2', advanceBatch: null },
+      { id: 'p1', reason: 'x', returnSessionId: null, advanceBatch: 'b1' }
+    ])
+  })
+})

@@ -7,11 +7,11 @@ export const GET_PRODUCT_RECIPE = gql`
 `
 
 export const SAVE_PRODUCT_RECIPE = gql`
-  mutation saveProductRecipe($productId: ID!, $lines: [RecipeLineInput!]!) {
-    saveProductRecipe(productId: $productId, lines: $lines) { success message code recipe { ${RECIPE_FIELDS} } }
+  mutation saveProductRecipe($productId: ID!, $lines: [RecipeLineInput!]!, $expectedVersion: Int) {
+    saveProductRecipe(productId: $productId, lines: $lines, expectedVersion: $expectedVersion) { success message code recipe { ${RECIPE_FIELDS} } }
   }
 `
 
 export const REMOVE_PRODUCT_RECIPE = gql`
-  mutation removeProductRecipe($productId: ID!) { removeProductRecipe(productId: $productId) { success message code } }
+  mutation removeProductRecipe($productId: ID!, $expectedVersion: Int) { removeProductRecipe(productId: $productId, expectedVersion: $expectedVersion) { success message code } }
 `

@@ -44,7 +44,8 @@ export interface EmployeeAccessLock {
 export interface InvitationDelivery {
   channel: InvitationChannel
   senderType: string
-  status: 'SENT' | 'FAILED'
+  /** REVOKED / ACCEPTED: the invitation was replaced, revoked or accepted before it could be sent. */
+  status: 'SENT' | 'FAILED' | 'REVOKED' | 'ACCEPTED'
   error: string | null
   inviteUrl: string
   expiresAt: string

@@ -90,6 +90,32 @@ describe('parseProductImportFile', () => {
     expect(await errorCode(fileOf('danado.xlsx', Uint8Array.from([0x50, 0x4B, 0x03, 0x04, 1, 2, 3])))).toBe('UNREADABLE')
   })
 
+  it('un Excel dañado o una página guardada como .xls piden abrirlo y guardarlo de nuevo', async () => {
+    for (const text of ['no soy un excel', '<html><table><tr><td>Nombre;Precio</td></tr></table></html>', 'Nombre;Precio\u0001\u0002\nPan;5']) {
+      expect(await errorCode(textFile('inventario.xlsx', text))).toBe('UNREADABLE')
+    }
+    const whole = new Uint8Array(await workbookFile('ok.xlsx', XLSX.utils.aoa_to_sheet([['Nombre', 'Precio'], ['Pan', 5]])).arrayBuffer())
+    expect(await errorCode(fileOf('cortado.xlsx', whole.slice(0, Math.floor(whole.length / 2))))).toBe('UNREADABLE')
+    // Un CSV con extensión de Excel se sigue leyendo.
+    expect(await errorCode(textFile('texto.xlsx', 'Nombre;Precio\nPan;5\n'))).toBeNull()
+  })
+
+  it('con títulos encima busca la fila de encabezados y conserva el número real de cada fila', async () => {
+    const sheet = XLSX.utils.aoa_to_sheet([['INVENTARIO TIENDA LA 14'], ['Corte', '21/12/2026'], [], ['PRODUCTO', 'COSTO UND', 'PRECIO VENTA', 'CANT.'], ['Pan', 300, 500, 4]])
+    const parsed = await parseProductImportFile(workbookFile('titulo.xlsx', sheet))
+    expect(parsed).toMatchObject({ headers: ['PRODUCTO', 'COSTO UND', 'PRECIO VENTA', 'CANT.'], rows: [['Pan', '300', '500', '4']], rowNumbers: [5] })
+    expect(parsed.warnings).toEqual(['Los nombres de las columnas están en la fila 4. Lo que hay encima no se importa.'])
+    expect(suggestColumnMapping(parsed.headers).mapping).toEqual(['name', 'unitCost', 'salePrice', 'quantity'])
+    // En CSV el título no decide el separador, aunque traiga comas.
+    for (const title of ['Inventario', 'Tienda La 14, sede norte, 2026']) {
+      expect(await parseProductImportFile(textFile('titulo.csv', `${title}\nNombre;Precio;Costo\nPan;1,5;0,5\n`))).toMatchObject({ headers: ['Nombre', 'Precio', 'Costo'], rows: [['Pan', '1,5', '0,5']], rowNumbers: [3] })
+    }
+  })
+
+  it('sin encabezados reconocidos conserva la primera fila y no avisa', async () => {
+    expect(await parseProductImportFile(textFile('otro.csv', 'Uno;Dos\nPan;500\n'))).toMatchObject({ headers: ['Uno', 'Dos'], rowNumbers: [2], warnings: [] })
+  })
+
   it('acepta exactamente 20.000 filas', async () => {
     const parsed = await parseProductImportFile(textFile('limite.csv', 'Nombre\n' + 'Arroz\n'.repeat(20_000)))
     expect(parsed.rows).toHaveLength(20_000)
@@ -103,7 +129,7 @@ describe('suggestColumnMapping', () => {
     expect(suggestion.mapping).toEqual(['name', 'barcode', 'sku', 'category', 'salePrice', 'unitCost', 'quantity', 'supplier', 'supplierSku', 'taxCode', null, null])
     expect(suggestion.unknownColumns).toEqual([10, 11])
     // Las columnas de compra (D-01) son opcionales: si el archivo no las trae quedan sin asociar.
-    expect(suggestion.missingFields).toEqual(['purchaseTaxCode', 'costIncludesTax'])
+    expect(suggestion.missingFields).toEqual(['purchaseTaxCode', 'costIncludesTax', 'supplyType'])
   })
 
   it('reconoce la plantilla anterior', () => {
@@ -111,7 +137,7 @@ describe('suggestColumnMapping', () => {
     const suggestion = suggestColumnMapping(headers)
     expect(suggestion.mapping).toEqual(['name', 'salePrice', 'unitCost', 'quantity', null, null, 'category', 'barcode', null, 'taxCode'])
     expect(suggestion.unknownColumns).toEqual([4, 5, 8])
-    expect(suggestion.missingFields).toEqual(['sku', 'supplier', 'supplierSku', 'purchaseTaxCode', 'costIncludesTax'])
+    expect(suggestion.missingFields).toEqual(['sku', 'supplier', 'supplierSku', 'purchaseTaxCode', 'costIncludesTax', 'supplyType'])
   })
 
   it('con encabezados desconocidos no asocia nada y falta el nombre', () => {
@@ -123,6 +149,20 @@ describe('suggestColumnMapping', () => {
 
   it('«referencia» sola es el código y «descripción» solo es nombre si no hay otro', () => {
     expect(suggestColumnMapping(['Descripción', 'Referencia', 'Código', 'Precio']).mapping).toEqual(['name', 'barcode', 'sku', 'salePrice'])
+  })
+})
+
+describe('fila de ejemplo de la plantilla', () => {
+  const csv = (text: string) => ({ name: 'p.csv', size: text.length, arrayBuffer: async () => new TextEncoder().encode(text).buffer as ArrayBuffer })
+
+  it('no se importa y se avisa; un producto propio con ese nombre sí', async () => {
+    const parsed = await parseProductImportFile(csv('Nombre *;Código de barras;Precio\nGaseosa cola 400 ml;07701234567890;3500\nPan;;500\nGaseosa cola 400 ml;7702004001234;3000\n'))
+    expect(parsed.rowNumbers).toEqual([3, 4])
+    expect(parsed.warnings).toContain('La fila 2 es el ejemplo de la plantilla y no se importará.')
+  })
+
+  it('una plantilla con solo el ejemplo no tiene productos', async () => {
+    await expect(parseProductImportFile(csv('Nombre *;Código de barras\nGaseosa cola 400 ml;7701234567890\n'))).rejects.toMatchObject({ code: 'NO_ROWS' })
   })
 })
 
@@ -139,7 +179,7 @@ describe('buildImportRows', () => {
     expect(mapping).toEqual(['name', 'sku', 'salePrice', 'quantity', null])
     expect(buildImportRows(parsed, mapping)).toEqual([
       { rowNumber: 2, name: 'Arroz', sku: '0007501234567', salePrice: '1.250,50', quantity: 5 },
-      { rowNumber: 3, name: 'Pan', sku: null, salePrice: null, quantity: null },
+      { rowNumber: 3, name: 'Pan', sku: null, salePrice: null, quantity: null, quantityText: '2,5' },
       { rowNumber: 6, name: 'Sal', sku: '12', salePrice: '800', quantity: 3 }
     ])
     expect(invalidQuantityRows(parsed, mapping)).toEqual([3])
@@ -177,8 +217,20 @@ describe('impuesto de compra (D-01)', () => {
 
 describe('plantilla oficial', () => {
   // Encabezados de la plantilla que entrega el servidor (front-back-server/src/modules/product_imports/application/import-template.ts).
-  const TEMPLATE_HEADERS = ['Nombre *', 'Código de barras', 'Referencia (SKU)', 'Categoría', 'Precio de venta', 'Costo unitario', 'Cantidad', 'Proveedor', 'Referencia del proveedor', 'Impuesto', 'IVA de compra', 'Costo incluye IVA']
+  const TEMPLATE_HEADERS = ['Nombre *', 'Código de barras', 'Código interno (SKU)', 'Categoría', 'Precio de venta', 'Costo', 'Cantidad', 'Proveedor', 'Referencia del proveedor', 'Impuesto', 'IVA de compra', 'Costo incluye IVA', 'Preparado o comprado']
+  it('los encabezados de versiones anteriores siguen asociándose', () => {
+    expect(suggestColumnMapping(['Nombre *', 'Referencia (SKU)', 'Costo unitario']).mapping).toEqual(['name', 'sku', 'unitCost'])
+  })
+  it('sus hojas de ayuda no generan advertencias', async () => {
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ['Pan', '', '', '', '2000', '1000', '3']]), 'Productos')
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Categorías'], ['Bebidas']]), 'Opciones')
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Cómo llenar la plantilla']]), 'Instrucciones')
+    const parsed = await parseProductImportFile(fileOf('plantilla.xlsx', new Uint8Array(XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer)))
+    expect(parsed.rows).toHaveLength(1)
+    expect(parsed.warnings).toEqual([])
+  })
   it('cada columna de la plantilla se asocia sola a su campo (la referencia SKU no se pierde)', () => {
-    expect(suggestColumnMapping(TEMPLATE_HEADERS).mapping).toEqual(['name', 'barcode', 'sku', 'category', 'salePrice', 'unitCost', 'quantity', 'supplier', 'supplierSku', 'taxCode', 'purchaseTaxCode', 'costIncludesTax'])
+    expect(suggestColumnMapping(TEMPLATE_HEADERS).mapping).toEqual(['name', 'barcode', 'sku', 'category', 'salePrice', 'unitCost', 'quantity', 'supplier', 'supplierSku', 'taxCode', 'purchaseTaxCode', 'costIncludesTax', 'supplyType'])
   })
 })

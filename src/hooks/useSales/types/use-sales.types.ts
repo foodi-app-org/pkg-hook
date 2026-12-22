@@ -9,6 +9,15 @@ export interface SaleSuccessPayload {
   code: string | null;
 }
 
+/**
+ * Payload delivered to `onSaleRejected` when the server definitively rejects a controlled
+ * cash-session charge. A rejection proves nothing was charged with that reference.
+ */
+export interface SaleRejectedPayload {
+  reference: string;
+  message: string | null;
+}
+
 export interface UseSalesProps {
   disabled?: boolean;
   router?: unknown;
@@ -20,4 +29,9 @@ export interface UseSalesProps {
    * existing consumers that don't pass it keep the current behavior.
    */
   onSaleSuccess?: (payload: SaleSuccessPayload) => void;
+  /**
+   * Optional callback fired once per definitive rejection of a controlled charge
+   * (never for unknown outcomes or network failures). Backwards compatible.
+   */
+  onSaleRejected?: (payload: SaleRejectedPayload) => void;
 }

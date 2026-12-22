@@ -10,6 +10,7 @@ const locatorQuery = (includeMetadata: boolean) => gql`
       unitId
       onHand
       reserved
+      ${includeMetadata ? 'held' : ''}
       available
       managed
       inconsistent
@@ -51,7 +52,7 @@ export const isUnsupportedLocatorMetadata = (error: unknown): boolean => {
   } | null | undefined
   const errors = [...(failure?.graphQLErrors ?? []), ...(failure?.networkError?.result?.errors ?? [])]
   return errors.length > 0 && errors.every(({ message }) =>
-    /Cannot query field "(createdAt|updatedAt|channel)" on type "InventoryCommitmentLocationDetail"/.test(message ?? '')
+    /Cannot query field "((createdAt|updatedAt|channel)" on type "InventoryCommitmentLocationDetail"|held" on type "InventoryCommitmentLocator")/.test(message ?? '')
   )
 }
 
@@ -115,6 +116,8 @@ export interface CommitmentLocator {
   /** Physical / committed / onHand − reserved (not clamped: negative = inconsistent). */
   onHand: number
   reserved: number
+  /** Apartadas por daño o vencimiento: no están en `reserved` y ya se restaron de `available`. */
+  held?: number
   available: number
   managed: boolean
   inconsistent: boolean

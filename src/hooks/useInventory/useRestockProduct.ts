@@ -19,6 +19,7 @@ const RESTOCK_PRODUCT = gql`
     restockProduct(input: $input) {
       success
       message
+      code
       data {
         pId
         manageStock
@@ -36,11 +37,15 @@ const RESTOCK_PRODUCT = gql`
 export interface RestockProductInput {
   pId: string
   stock: number
+  /** Existencia que vio la persona: si ya no es esa, se rechaza con INVENTORY_STOCK_CHANGED. */
+  expectedStock?: number
 }
 
 export interface RestockProductResult {
   success: boolean
   message: string
+  /** INVENTORY_COST_REQUIRED: las unidades ya tienen costo y la entrada debe indicar su origen. */
+  code?: string | null
   data?: {
     pId: string
     manageStock: boolean
@@ -217,7 +222,7 @@ const updateNodeField = (
  * @param cache
  * @param updated
  */
-const updateStockInApolloCache = (
+export const updateStockInApolloCache = (
   cache: ApolloCache<any>,
   updated: RestockedProduct
 ): void => {

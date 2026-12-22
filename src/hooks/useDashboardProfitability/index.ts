@@ -33,6 +33,7 @@ const GET_DASHBOARD_PROFITABILITY = gql`
         profitSharePct
         unknownCostUnits
         belowCost
+        verdict
       }
     }
   }

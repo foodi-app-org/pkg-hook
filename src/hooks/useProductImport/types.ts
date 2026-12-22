@@ -65,6 +65,8 @@ export interface ProductImportRowData {
   purchaseTaxCode: string | null
   /** Celda «Costo incluye IVA» del archivo: «Sí» / «No». */
   costIncludesTax: string | null
+  /** Celda «Preparado o comprado». Solo se envía; las filas del servidor no la devuelven. */
+  supplyType?: string | null
 }
 
 export type ProductImportFieldKey = keyof ProductImportRowData
@@ -220,7 +222,11 @@ export interface ProductImportProgress {
 
 export type ProductImportClearableField = ProductImportFieldKey | 'matchProductId' | 'categoryId' | 'supplierId' | 'documentKey' | 'adjustReason' | 'purchaseDestination'
 
-export interface ProductImportRowInput extends Partial<ProductImportRowData> { rowNumber: number }
+export interface ProductImportRowInput extends Partial<ProductImportRowData> {
+  rowNumber: number
+  /** Texto original de una cantidad que no es un número entero. */
+  quantityText?: string | null
+}
 
 /** Solo se aplican los campos enviados. */
 export interface ProductImportRowPatch extends Partial<ProductImportRowData> {
@@ -242,12 +248,17 @@ export interface ProductImportRowPatch extends Partial<ProductImportRowData> {
   clearFields?: ProductImportClearableField[]
 }
 
+export type ProductImportExistingDecision = 'ANY' | 'STOCK' | 'PRICE'
 export interface ProductImportRowFilter {
   kind?: ProductImportRowKind | null
   state?: ProductImportRowState | null
   /** Forma de entrada evaluada de la fila. */
   stockMode?: ProductImportStockMode | null
   issueLevel?: ProductImportIssueLevel | null
+  /** Preguntas pendientes sobre productos que ya existen: cantidad, precio o cualquiera. */
+  existingDecision?: ProductImportExistingDecision | null
+  /** Filas cuya categoría no existe y espera decisión. */
+  unresolvedCategory?: boolean | null
   profitStatus?: ProductImportProfitStatus | null
   category?: string | null
   supplier?: string | null
@@ -256,6 +267,8 @@ export interface ProductImportRowFilter {
 
 export interface ProductImportBulkPatch {
   filter: ProductImportRowFilter
+  /** Coincidencias dudosas con un solo candidato: usa ese producto del catálogo. */
+  useSuggestedMatch?: boolean
   action?: ProductImportAction
   stockMode?: ProductImportStockMode
   quantityMode?: ProductImportQuantityMode

@@ -25,15 +25,15 @@ export const useReportCatalog = (): UseReportCatalogResult => {
     fetchPolicy: 'cache-and-network'
   })
 
-  const categories: ReportCatalogCategory[] =
-    data?.getAvailableReports?.categories ?? []
+  const payload = data?.getAvailableReports
+  const categories: ReportCatalogCategory[] = payload?.categories ?? []
 
   return {
     categories,
     isLoading: loading,
-    error: error as Error | undefined,
+    error: error ?? (payload?.success === false ? new Error('No se pudo cargar el catálogo de reportes.') : undefined),
     refetch: () => {
-      void refetch()
+      void refetch().catch(() => undefined)
     }
   }
 }

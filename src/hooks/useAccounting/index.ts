@@ -20,7 +20,7 @@ export const useAccountingAccounts = (enabled = true) =>
 
 /** R7.10: edita el mapeo concepto → cuenta; devuelve el plan de cuentas actualizado. */
 export const useUpdateAccountingMapping = () =>
-  useMutation<{ updateAccountingMapping: AccountingAccount[] }, { input: { concept: string, accountId: string, reason: string } }>(
+  useMutation<{ updateAccountingMapping: AccountingAccount[] }, { input: { concept: string, accountId: string, reason: string, expectedAccountId?: string } }>(
     Q.UPDATE_ACCOUNTING_MAPPING, { refetchQueries: [{ query: Q.ACCOUNTING_ACCOUNTS }] })
 
 export const useTrialBalance = (range: AccountingRange, enabled = true) =>

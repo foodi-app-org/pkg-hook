@@ -183,7 +183,9 @@ export const useAccessRealtime = ({
     shouldResubscribe: true,
     onData: ({ data }) => {
       const event = data.data?.accessChanged
-      if (event && event.idStore === idStore) onEvent(event)
+      // A revoked device concerns this browser whatever store it is working in (the server already
+      // matched the device), not only the active store.
+      if (event && (event.idStore === idStore || event.reason === 'DEVICE_REVOKED')) onEvent(event)
     }
   })
 }

@@ -13,6 +13,7 @@ import { useRegisterTagToProduct } from '../useTagProducts'
 import { buildProductTaxInput } from '../useTaxes/helpers'
 
 // import { getCatProductsWithProduct } from './helpers/manageCacheDataCatProduct'
+import { newCreateKey } from './helpers/createKey'
 import { useEditImageProduct } from './helpers/useEditImageProduct'
 
 import type { SendNotificationFn } from 'typesdefs'
@@ -119,7 +120,7 @@ export const useCreateProduct = ({
   }, [])
   const [showMore, setShowMore] = useState(50)
   const [search, setSearch] = useState('')
-  const [active, setActive] = useState(STEPS.PRODUCT)
+  const [active, setActive] = useState<number>(STEPS.PRODUCT)
   const [pId, setPid] = useState<string | null>(null)
 
   // Filtros
@@ -149,6 +150,10 @@ export const useCreateProduct = ({
   // carrito dos veces si handleRegister se dispara más de una vez (doble click,
   // StrictMode, reintentos). Guarda los pId ya notificados.
   const notifiedCreatedRef = useRef<Set<string>>(new Set())
+
+  // Identifica el alta en curso: se conserva hasta que el servidor confirme, para que reintentar tras
+  // un corte de red devuelva el producto ya creado en vez de crear otro.
+  const createKeyRef = useRef<string | null>(null)
 
   // Stock
   const [stock, setStock] = useState(Math.max(0, Math.trunc(initialStock)))
@@ -232,8 +237,8 @@ export const useCreateProduct = ({
   }
 
   const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-    error: boolean
+    e: { target: { name: string; value: string } },
+    error = false
   ) => {
     const { name, value } = e.target
 
@@ -557,8 +562,10 @@ export const useCreateProduct = ({
     const manualSku = `${(values as { pCode?: string } | undefined)?.pCode ?? ''}`.trim()
 
     try {
+      createKeyRef.current ??= newCreateKey()
       // Construcción del input
       const input = {
+        createKey: createKeyRef.current,
         idStore: dataStore?.idStore || '',
         // Envío gratis solo anula el domicilio; el precio del producto se conserva.
         ProPrice,
@@ -570,6 +577,9 @@ export const useCreateProduct = ({
         manageStock: checkStock,
         ...(manualSku ? { pCode: manualSku } : {}),
         carProId,
+
+        // Cómo consigue el producto (PREPARED | PURCHASED). Sin elegir no se envía.
+        ...((values as { supplyType?: string | null }).supplyType ? { supplyType: (values as { supplyType?: string | null }).supplyType } : {}),
 
         // Inventario (stock, mínimo y máximo) solo cuando se controla.
         ...(checkStock ? { stock, ...stockLimits(values) } : {}),
@@ -612,9 +622,12 @@ export const useCreateProduct = ({
 
       const { data } = response
 
-      const {
-        updateProductFoods: dataResponse
-      } = data
+      const dataResponse = data?.updateProductFoods
+      // Con `errorPolicy: 'all'` un rechazo GraphQL llega sin datos y con `errors`. La clave del alta se
+      // conserva: si el producto sí quedó, reintentar lo devuelve.
+      if (!dataResponse) {
+        throw new Error(response.errors?.[0]?.message ?? 'El servidor no confirmó el producto. Vuelve a intentarlo: no se duplicará.')
+      }
 
       const {
         success,
@@ -624,6 +637,7 @@ export const useCreateProduct = ({
       const pId = productData?.pId
 
       if (success) {
+        createKeyRef.current = null
         setPid(pId ?? null)
         // Asociamos el tag seleccionado al producto recién creado. El tag ya
         // existe (lo trae la lista de tags guardados), así que solo enlazamos su
@@ -757,6 +771,7 @@ export const useCreateProduct = ({
    * Se usa al terminar («crear otro producto») y al descartar el flujo.
    */
   const resetProductForm = () => {
+    createKeyRef.current = null
     setValues({
       ProPrice: 0,
       ProDescuento: 0,
@@ -807,6 +822,7 @@ export const useCreateProduct = ({
       // Solo si el backend los devolvió: una consulta sin estos campos no debe borrarlos.
       ...(product.minStock !== undefined ? { minStock: Number(product.minStock ?? 0) || 0 } : {}),
       ...(product.maxStock !== undefined ? { maxStock: product.maxStock === null ? null : Number(product.maxStock) } : {}),
+      ...(product.supplyType !== undefined ? { supplyType: product.supplyType } : {}),
       taxCode: product.taxCode ?? '',
       priceIncludesTax: product.priceIncludesTax ?? null
     }))

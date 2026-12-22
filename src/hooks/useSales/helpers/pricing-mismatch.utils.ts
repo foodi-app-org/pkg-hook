@@ -1,6 +1,8 @@
 import { moneyNumber, productMinor } from 'exact-cart-totals'
 
 import { effectiveTaxFields } from './line-tax.utils'
+import { withOwnReservation } from './own-reservation.utils'
+import { sellableStock } from './sellable-stock.utils'
 
 export const PRICING_CHANGED_MESSAGE = 'Los impuestos o precios cambiaron; revisa el total y vuelve a cobrar'
 
@@ -13,12 +15,51 @@ export const PRICING_CHANGED_MESSAGE = 'Los impuestos o precios cambiaron; revis
 export const isPricingMismatch = (errors: ReadonlyArray<{ type?: string | null } | null> | null | undefined): boolean =>
   Array.isArray(errors) && errors.some(error => error?.type === 'pricing.mismatch')
 
-export type FreshProduct = { ProPrice?: unknown; pName?: string | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null | undefined
+export type FreshProduct = StockFields & { ProPrice?: unknown; pName?: string | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null | undefined
+
+/** Existencias de un producto, del catálogo o del evento de disponibilidad. */
+export interface StockFields { manageStock?: unknown; stock?: unknown; availableStock?: unknown }
+
+/**
+ * Control de inventario y límite vigentes para una línea. `stock` guarda lo vendible, como al agregarla:
+ * incluye lo apartado por la orden retomada, y en una línea de mesa es lo físico.
+ * @param line línea del carrito.
+ * @param product existencias frescas (sin ellas la línea no cambia).
+ * @param credit unidades apartadas por la orden retomada, por pId.
+ * @returns la misma línea si nada cambió.
+ */
+const withStock = <T extends RefreshableLine>(line: T, product: StockFields, credit: Readonly<Record<string, number>>): T => {
+  const hasStock = Number.isFinite(Number(product.stock ?? NaN))
+  const manageStock = typeof product.manageStock === 'boolean' ? product.manageStock : line.manageStock
+  const stock = !hasStock
+    ? line.stock
+    : sellableStock(line.fromTableSession === true ? { stock: product.stock } : withOwnReservation({ pId: line.pId, stock: product.stock, availableStock: product.availableStock }, credit))
+  return manageStock === line.manageStock && stock === line.stock ? line : { ...line, manageStock, stock }
+}
+
+/**
+ * Lleva a las líneas las existencias que llegaron por el evento de disponibilidad: una línea fuera de la
+ * página visible del catálogo no tiene otra fuente. No toca precio ni cantidad.
+ * @param products líneas del carrito.
+ * @param fresh existencias por pId.
+ * @param credit unidades apartadas por la orden retomada, por pId.
+ * @returns líneas (mismo arreglo si nada cambió).
+ */
+export const withFreshStock = <T extends RefreshableLine>(products: readonly T[], fresh: ReadonlyMap<string, StockFields>, credit: Readonly<Record<string, number>> = {}): T[] => {
+  const next = products.map(line => {
+    const product = fresh.get(String(line.pId))
+    return product ? withStock(line, product, credit) : line
+  })
+  return next.some((line, index) => line !== products[index]) ? next : (products as T[])
+}
 
 export interface PriceChange { pId: string; pName: string; from: number; to: number }
 
 type RefreshableLine = {
   pId?: unknown
+  manageStock?: unknown
+  stock?: unknown
+  fromTableSession?: unknown
   pName?: string | null
   unitPrice?: unknown
   ProPrice?: unknown
@@ -42,22 +83,26 @@ const freshUnitPrice = (product: FreshProduct): number | null => {
  * Los extras no vienen en `productFoodsOne`: conservan su precio.
  * @param products líneas del carrito (también las de mesa u orden en espera).
  * @param fresh producto actualizado por pId (sin entrada o null = no se pudo consultar).
+ * @param credit unidades apartadas por la orden retomada, por pId.
  * @returns líneas (mismo arreglo si nada cambió), cambios de precio y pIds sin refrescar.
  */
 export const withFreshTaxFields = <T extends RefreshableLine>(
   products: readonly T[],
-  fresh: ReadonlyMap<string, FreshProduct>
+  fresh: ReadonlyMap<string, FreshProduct>,
+  credit: Readonly<Record<string, number>> = {}
 ): { products: T[]; priceChanges: PriceChange[]; missing: string[] } => {
   let changed = false
   const priceChanges: PriceChange[] = []
   const missing: string[] = []
-  const next = products.map(line => {
-    const pId = String(line.pId)
+  const next = products.map(current => {
+    const pId = String(current.pId)
     const product = fresh.get(pId)
     if (!product) {
       if (!missing.includes(pId)) missing.push(pId)
-      return line
+      return current
     }
+    const line = withStock(current, product, credit)
+    if (line !== current) changed = true
     const fields = effectiveTaxFields(product)
     const unit = freshUnitPrice(product)
     const priceChanged = unit !== null && Number(line.unitPrice) !== unit

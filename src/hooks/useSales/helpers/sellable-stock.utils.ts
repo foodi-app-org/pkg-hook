@@ -13,3 +13,23 @@ export const sellableStock = (row: { stock?: unknown; availableStock?: unknown }
 
   return Math.max(0, Number(row?.stock ?? 0) || 0)
 }
+
+/**
+ * Quantity a line keeps when someone writes `requested`. Lowering it is always allowed, even if stock dropped
+ * below the cart meanwhile; raising it stops at the limit.
+ * @param requested - Quantity written.
+ * @param current - Quantity the line has.
+ * @param limit - Units the line may take.
+ * @returns Quantity to apply.
+ */
+export const allowedQuantity = (requested: number, current: number, limit: number): number =>
+  requested < current ? Math.max(0, requested) : Math.max(0, Math.min(requested, limit))
+
+/**
+ * Units that limit a sale line: without inventory control there is no limit (a dish cooked to
+ * order is sold with 0 on hand). Same rule as the server: missing `manageStock` = controlled.
+ * @param row - Product row.
+ * @returns Sellable units, or Infinity when the product does not track units.
+ */
+export const saleLimit = (row: { manageStock?: unknown; stock?: unknown; availableStock?: unknown } | null | undefined): number =>
+  row?.manageStock === false ? Infinity : sellableStock(row)

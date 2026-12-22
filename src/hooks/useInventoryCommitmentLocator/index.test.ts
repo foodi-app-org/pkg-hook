@@ -56,3 +56,12 @@ describe('compatibilidad con esquemas anteriores', () => {
     expect(isUnsupportedLocatorMetadata({ graphQLErrors: [{ message: 'Cannot query field "createdAt" on type "User".' }] })).toBe(false)
   })
 })
+
+describe('servidor anterior sin «held»', () => {
+  const failure = (message: string) => ({ graphQLErrors: [{ message }] })
+  it('vuelve a la consulta anterior; otro campo desconocido no', () => {
+    expect(isUnsupportedLocatorMetadata(failure('Cannot query field "held" on type "InventoryCommitmentLocator".'))).toBe(true)
+    expect(isUnsupportedLocatorMetadata(failure('Cannot query field "channel" on type "InventoryCommitmentLocationDetail".'))).toBe(true)
+    expect(isUnsupportedLocatorMetadata(failure('Cannot query field "otro" on type "InventoryCommitmentLocator".'))).toBe(false)
+  })
+})

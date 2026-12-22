@@ -1,4 +1,8 @@
 import {
+  type ApolloError,
+  type LazyQueryExecFunction,
+  type OperationVariables,
+  type QueryResult,
   useApolloClient,
   useLazyQuery,
   useMutation,
@@ -42,7 +46,7 @@ interface UseProductsFoodOptions {
   priceMin?: number | null
   priceMax?: number | null
   orderBy?: string[]
-  callback: (args: any) => void
+  callback?: (args: any) => void
 }
 export const useProductsFood = ({
   idStore = null,
@@ -85,7 +89,7 @@ export const useProductsFood = ({
   const { data, loading, fetchMore, refetch, error, called } = useQuery(GET_ALL_PRODUCT_STORE, {
     skip,
     onCompleted: (data) => {
-      callback(data)
+      callback?.(data)
     },
     fetchPolicy,
     notifyOnNetworkStatusChange: true,
@@ -399,7 +403,8 @@ export const useDeleteProductsFood = ({
           variables: {
             input: {
               pId,
-              pState
+              // El estado que debe quedar, no el actual: repetir el envío no lo devuelve.
+              pState: isDeleting ? 0 : 1
             }
           },
           errorPolicy: 'none'
@@ -587,7 +592,19 @@ export const useExtProductFoodsOptionalAll = () => {
 interface UseGetOneProductsFoodOptions {
   fetchOnlyProduct?: boolean
 }
-export const useGetOneProductsFood = ({ fetchOnlyProduct = false }: UseGetOneProductsFoodOptions = {}) => {
+interface GetOneProductState {
+  data: Record<string, any>
+  dataExtra: any
+  dataOptional: any
+  loading: boolean
+  error?: ApolloError
+}
+type ProductQueryResult = QueryResult<any, OperationVariables>
+
+/** Con `fetchOnlyProduct` devuelve la consulta de Apollo; sin él, recibe el producto y trae también sus extras. */
+export function useGetOneProductsFood(options: { fetchOnlyProduct: true }): [LazyQueryExecFunction<any, OperationVariables>, GetOneProductState]
+export function useGetOneProductsFood(options?: { fetchOnlyProduct?: false }): [(food: Pick<Product, 'pId'>) => Promise<ProductQueryResult | undefined>, GetOneProductState]
+export function useGetOneProductsFood({ fetchOnlyProduct = false }: UseGetOneProductsFoodOptions = {}) {
   const [productFoodsOne,
     {
       data,
@@ -604,7 +621,7 @@ export const useGetOneProductsFood = ({ fetchOnlyProduct = false }: UseGetOnePro
   const handleExtProductFoodsAll = extProductFoodsAll[0] as (pId: string) => void;
   const dataExtra = (extProductFoodsAll[1] as { data: any }).data;
 
-  const handleGetOneProduct = async (food: Product) => {
+  const handleGetOneProduct = async (food: Pick<Product, 'pId'>) => {
     const { pId } = food;
     try {
       const product = await productFoodsOne({

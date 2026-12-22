@@ -8,6 +8,23 @@ export interface UnitAvailability {
   available: number
   shortage: number
   managed: boolean
+  /** Parte de `reserved` apartada por daño o vencimiento; un servidor anterior no la envía. */
+  blocked?: number | null
+}
+
+type AvailabilityListener = (units: readonly UnitAvailability[]) => void
+const availabilityListeners = new Set<AvailabilityListener>()
+
+/**
+ * Lets state outside the Apollo cache (e.g. the open sale) follow the availability events, including
+ * units that are not on any cached page. Stale and duplicated versions are not delivered.
+ * @param listener - Called with the units just applied.
+ * @returns Unsubscribe function.
+ */
+export const onUnitsAvailability = (listener: AvailabilityListener): (() => void) => {
+  availabilityListeners.add(listener)
+
+  return () => { availabilityListeners.delete(listener) }
 }
 
 /**
@@ -22,10 +39,12 @@ export interface UnitAvailability {
  */
 export function applyAvailability (cache: ApolloCache<unknown>, units: readonly UnitAvailability[], version: number, versions: Map<string, number>): number {
   let updated = 0
+  const current: UnitAvailability[] = []
   for (const unit of units) {
     const key = `${unit.unitType}:${unit.unitId}`
     if ((versions.get(key) ?? -1) >= version) continue
     versions.set(key, version)
+    current.push(unit)
     const id = unit.unitType === 'EXTRA'
       ? cache.identify({ __typename: 'ExtProductFood', exPid: unit.unitId })
       : cache.identify({ __typename: 'ProductFood', pId: unit.unitId })
@@ -34,13 +53,22 @@ export function applyAvailability (cache: ApolloCache<unknown>, units: readonly 
       id,
       fields: {
         stock: () => unit.onHand,
+        // Control turned on or off elsewhere: without it an open till keeps blocking (or overselling) the product.
+        manageStock: (current: unknown) => typeof unit.managed === 'boolean' ? unit.managed : current,
         reservedStock: () => unit.reserved,
+        // Sin el dato se conserva el que había: apartado y en pedidos son cifras distintas.
+        blockedStock: (current: unknown) => typeof unit.blocked === 'number' ? unit.blocked : current,
         availableStock: () => unit.available,
         shortageStock: () => unit.shortage
       },
       broadcast: true
     })
     if (changed) updated += 1
+  }
+  if (current.length > 0) {
+    for (const listener of Array.from(availabilityListeners)) {
+      try { listener(current) } catch { /* one listener must not break the others */ }
+    }
   }
 
   return updated
@@ -179,4 +207,30 @@ export const notifyCatalogUnitsRemoved = (cache: ApolloCache<unknown>, units: re
   }
 
   return removed
+}
+
+type UpdateListener = (units: readonly RemovedUnit[]) => void
+const updateListeners = new Set<UpdateListener>()
+
+/**
+ * Lets state outside the Apollo cache (e.g. the open sale) react to catalog data that changed
+ * (a price), whether the news came from the socket or from another tab.
+ * @param listener - Called with the changed units.
+ * @returns Unsubscribe function.
+ */
+export const onCatalogUnitsUpdated = (listener: UpdateListener): (() => void) => {
+  updateListeners.add(listener)
+
+  return () => { updateListeners.delete(listener) }
+}
+
+/**
+ * Tells the listeners which units changed (the cache refresh is the caller's job).
+ * @param units - Changed units; none = nothing specific to reprice.
+ */
+export const notifyCatalogUnitsUpdated = (units: readonly RemovedUnit[]): void => {
+  if (units.length === 0) return
+  for (const listener of Array.from(updateListeners)) {
+    try { listener(units) } catch { /* one listener must not break the others */ }
+  }
 }

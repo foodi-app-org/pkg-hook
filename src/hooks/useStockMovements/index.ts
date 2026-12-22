@@ -10,6 +10,7 @@ type StockMovementData = {
   total_in?: number
   total_out?: number
   total_adjustment?: number
+  total_refund?: number
 }
 
 type ChartData = {
@@ -17,6 +18,7 @@ type ChartData = {
   TotalIn: number
   TotalOut: number
   TotalAdjustment: number
+  TotalRefund: number
 }
 
 const GET_STOCK_MOVEMENTS = gql`
@@ -26,6 +28,7 @@ const GET_STOCK_MOVEMENTS = gql`
       total_in
       total_adjustment
       total_out
+      total_refund
     }
   }
 `
@@ -54,7 +57,8 @@ export const useStockMovements = (
         date: entry.date,
         TotalIn: entry.total_in ?? 0,
         TotalOut: entry.total_out ?? 0,
-        TotalAdjustment: entry.total_adjustment ?? 0
+        TotalAdjustment: entry.total_adjustment ?? 0,
+        TotalRefund: entry.total_refund ?? 0
       }))
       setChartData(formattedData)
     }

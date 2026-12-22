@@ -240,12 +240,15 @@ export const useThirdPartyMutations = () => {
   return {
     createThirdParty: async (input: ThirdPartyInput, profile?: ThirdPartyTaxFlags & { validFrom?: string | null }) =>
       (await create({ variables: { input: toThirdPartyInput(input), profile: profile ? { ...toFlags(profile), validFrom: profile.validFrom ?? null } : null } })).data?.createThirdParty as ThirdPartyResult & { thirdParty: ThirdParty | null },
-    updateThirdParty: async (id: string, input: ThirdPartyInput) =>
-      (await update({ variables: { id, input: toThirdPartyInput(input) } })).data?.updateThirdParty as ThirdPartyResult & { thirdParty: ThirdParty | null },
-    archiveThirdParty: async (id: string) => (await archive({ variables: { id } })).data?.archiveThirdParty as ThirdPartyResult,
+    /** `expectedUpdatedAt`: versión que vio quien edita; si otra persona lo cambió, el servidor responde THIRD_PARTY_CHANGED. */
+    updateThirdParty: async (id: string, input: ThirdPartyInput, expectedUpdatedAt?: string | null) =>
+      (await update({ variables: { id, input: toThirdPartyInput(input), expectedUpdatedAt } })).data?.updateThirdParty as ThirdPartyResult & { thirdParty: ThirdParty | null },
+    /** Con asuntos abiertos responde THIRD_PARTY_HAS_PENDING y su detalle; `confirmPending` archiva de todas formas. */
+    archiveThirdParty: async (id: string, confirmPending = false) => (await archive({ variables: { id, confirmPending } })).data?.archiveThirdParty as ThirdPartyResult,
     restoreThirdParty: async (id: string) => (await restore({ variables: { id } })).data?.restoreThirdParty as ThirdPartyResult,
-    scheduleTaxProfile: async (thirdPartyId: string, input: ThirdPartyTaxFlags & { validFrom: string, reason: string }) =>
-      (await schedule({ variables: { thirdPartyId, input: { ...toFlags(input), validFrom: input.validFrom, reason: input.reason } } })).data?.scheduleThirdPartyTaxProfile as ThirdPartyResult & { profiles: ThirdPartyTaxProfile[] },
+    /** `correctsVersionId`: corrige la última versión (si ninguna factura la usó) en lugar de programar otra. */
+    scheduleTaxProfile: async (thirdPartyId: string, input: ThirdPartyTaxFlags & { validFrom: string, reason: string }, correctsVersionId?: string | null) =>
+      (await schedule({ variables: { thirdPartyId, input: { ...toFlags(input), validFrom: input.validFrom, reason: input.reason }, correctsVersionId } })).data?.scheduleThirdPartyTaxProfile as ThirdPartyResult & { profiles: ThirdPartyTaxProfile[] },
     saving: createState.loading || updateState.loading || archiveState.loading || restoreState.loading || scheduleState.loading
   }
 }

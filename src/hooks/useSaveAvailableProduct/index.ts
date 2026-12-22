@@ -5,9 +5,9 @@ import { days } from './helpers/index'
 import { CREATE_AVAILABLE_PRODUCTS_DAYS } from './queries'
 
 export const useSaveAvailableProduct = () => {
-  const [selectedDays, setSelectedDays] = useState<string[]>([])
+  const [selectedDays, setSelectedDays] = useState<number[]>([])
 
-  const handleDaySelection = (day: string) => {
+  const handleDaySelection = (day: number) => {
     if (selectedDays.includes(day)) {
       setSelectedDays(selectedDays.filter((selectedDay) => { return selectedDay !== day }))
     } else {

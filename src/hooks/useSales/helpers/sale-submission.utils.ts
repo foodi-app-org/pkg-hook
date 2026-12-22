@@ -119,6 +119,8 @@ export interface SaleVariablesInput<TLine, TDelivery> {
   tableSessionId?: string | null
   expectedTableSessionVersion?: number | null
   pendingOrderId: string | null
+  /** Versión leída al retomar la orden: si otro equipo la cambió, el back rechaza la venta. */
+  pendingOrderVersion?: number | null
   change: number
   delivery: number
   tip: number
@@ -145,7 +147,7 @@ export function buildSaleVariables<TLine, TDelivery> (v: SaleVariablesInput<TLin
     // Cobro de una mesa abierta: el back la cierra en la misma transacción de la venta.
     ...(v.tableSessionId ? { tableSessionId: v.tableSessionId, expectedTableSessionVersion: v.expectedTableSessionVersion ?? null } : {}),
     // Pedido en espera: el back lo marca COMPLETED en la transacción de la venta.
-    ...(v.pendingOrderId ? { pendingSaleId: v.pendingOrderId } : {}),
+    ...(v.pendingOrderId ? { pendingSaleId: v.pendingOrderId, ...(v.pendingOrderVersion != null ? { expectedPendingSaleVersion: v.pendingOrderVersion } : {}) } : {}),
     change: v.change,
     valueDelivery: v.delivery,
     // Propina voluntaria fuera de totalProductsPrice; el back cobra neto + domicilio + propina.
@@ -175,14 +177,20 @@ export interface UnconfirmedSaleAttempt {
 export const SALE_INTENT_PLACEHOLDER: SaleAttemptKeys = Object.freeze({ code: '\u0000code', cartRef: '\u0000cart' })
 
 /**
+ * Campos de las líneas que cambian sin que cambie la venta: `refCodePid` es aleatorio cada vez que se
+ * reconstruye el carrito; existencias, control de inventario y fechas son del catálogo y se releen al reabrir
+ * los complementos. Si entraran en la huella, reintentar tras una respuesta perdida cobraría dos veces.
+ */
+const NOT_INTENT_FIELDS: ReadonlySet<string> = new Set(['refCodePid', 'stock', 'manageStock', 'availableStock', 'reservedStock', 'createdAt', 'updatedAt'])
+
+/**
  * Huella de la intención de venta: las variables construidas con `SALE_INTENT_PLACEHOLDER`.
  * Cualquier cambio de carrito, cliente, mesa, medio, importes o descuento produce otra huella.
  * @param variables variables de la mutación construidas con las claves marcadoras
  * @returns huella comparable
  */
 export const saleIntentFingerprint = (variables: unknown): string =>
-  // `refCodePid` is a random per-line id regenerated whenever the cart array is rebuilt: not part of the intent.
-  JSON.stringify(variables, (key, value: unknown) => key === 'refCodePid' ? undefined : value)
+  JSON.stringify(variables, (key, value: unknown) => NOT_INTENT_FIELDS.has(key) ? undefined : value)
 
 /**
  * F-01: sin caja activa, el back deduplica solo por `pCodeRef`. Si la respuesta de un intento

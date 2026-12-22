@@ -34,6 +34,8 @@ export interface EmployeeAccessPreview {
   maskedEmail: string | null
   maskedPhone: string | null
   claimed: boolean
+  /** The store requires paired devices and this one is not: pair it before continuing. */
+  devicePairingRequired: boolean
 }
 
 /** Where the identity code is sent: verified e-mail or the WhatsApp the store registered. */
@@ -76,7 +78,7 @@ export const GET_EMPLOYEE_ACCESS_PREVIEW = gql`
     employeeAccessPreview(token: $token) {
       status storeName roleName employeeName expiresAt sessionMatches sessionMismatch
       methods { session password emailCode whatsappCode }
-      maskedEmail maskedPhone claimed
+      maskedEmail maskedPhone claimed devicePairingRequired
     }
   }
 `

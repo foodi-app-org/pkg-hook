@@ -2,7 +2,7 @@ import { gql } from '@apollo/client'
 
 const ORDER_FIELDS = `
   id number thirdPartyId supplierName status issueDate expectedDate notes currency subtotal tax total
-  createdBy approvedBy approvedAt closedBy closedAt closeReason createdAt
+  createdBy approvedBy approvedAt closedBy closedAt closeReason createdAt updatedAt
   lines { id lineNo unitType unitId unitName description qtyOrdered qtyReceived qtyInvoiced unitPrice taxCode base tax }
 `
 const SUPPLIER_PRODUCT_FIELDS = 'id thirdPartyId supplierName unitType unitId unitName supplierSku purchaseUnit conversionFactor lastCost preferred updatedAt'
@@ -40,18 +40,18 @@ export const CREATE_PURCHASE_ORDER = gql`
   }
 `
 export const UPDATE_PURCHASE_ORDER = gql`
-  mutation updatePurchaseOrder($id: ID!, $input: PurchaseOrderInput!) {
-    updatePurchaseOrder(id: $id, input: $input) { success message code order { ${ORDER_FIELDS} } }
+  mutation updatePurchaseOrder($id: ID!, $input: PurchaseOrderInput!, $expectedUpdatedAt: String) {
+    updatePurchaseOrder(id: $id, input: $input, expectedUpdatedAt: $expectedUpdatedAt) { success message code order { ${ORDER_FIELDS} } }
   }
 `
 export const APPROVE_PURCHASE_ORDER = gql`
-  mutation approvePurchaseOrder($id: ID!) { approvePurchaseOrder(id: $id) { success message code order { id status approvedBy approvedAt } } }
+  mutation approvePurchaseOrder($id: ID!, $expectedUpdatedAt: String) { approvePurchaseOrder(id: $id, expectedUpdatedAt: $expectedUpdatedAt) { success message code order { id status approvedBy approvedAt updatedAt } } }
 `
 export const CANCEL_PURCHASE_ORDER = gql`
   mutation cancelPurchaseOrder($id: ID!, $reason: String!) { cancelPurchaseOrder(id: $id, reason: $reason) { success message code order { id status closeReason } } }
 `
 export const CLOSE_PURCHASE_ORDER = gql`
-  mutation closePurchaseOrder($id: ID!, $reason: String!) { closePurchaseOrder(id: $id, reason: $reason) { success message code order { id status closeReason } } }
+  mutation closePurchaseOrder($id: ID!, $reason: String!, $expectedUpdatedAt: String) { closePurchaseOrder(id: $id, reason: $reason, expectedUpdatedAt: $expectedUpdatedAt) { success message code order { id status closeReason } } }
 `
 export const UPSERT_SUPPLIER_PRODUCT = gql`
   mutation upsertSupplierProduct($input: SupplierProductInput!) { upsertSupplierProduct(input: $input) { success message code supplierProduct { ${SUPPLIER_PRODUCT_FIELDS} } } }

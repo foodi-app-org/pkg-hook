@@ -3,6 +3,8 @@ interface StockMovementData {
   TotalIn: number;
   TotalOut: number;
   TotalAdjustment: number;
+  /** Unidades que volvieron por devoluciones; no son compras. */
+  TotalRefund: number;
 }
 
 /**
@@ -117,7 +119,7 @@ export const fillMissingDates = (
   while (cursor <= end) {
     const key = toLocalDateKey(cursor)
     filledData.push(
-      byDate.get(key) || { date: key, TotalIn: 0, TotalOut: 0, TotalAdjustment: 0 }
+      byDate.get(key) || { date: key, TotalIn: 0, TotalOut: 0, TotalAdjustment: 0, TotalRefund: 0 }
     )
     cursor.setDate(cursor.getDate() + 1)
   }

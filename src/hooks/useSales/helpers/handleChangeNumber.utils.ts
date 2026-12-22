@@ -1,4 +1,6 @@
+import { quantitySource } from './quantity-source.utils'
 import { recalculateCounter } from './recalculateCounter.utils'
+import { allowedQuantity, saleLimit } from './sellable-stock.utils'
 import { SalesReducerAction, SalesState } from '../types'
 
 import type {
@@ -401,7 +403,8 @@ function parseQuantity(
 
     const quantity = Number(value)
 
-    if (!Number.isFinite(quantity)) {
+    // Solo unidades enteras: una fracción pasaría aquí y bloquearía el cobro después.
+    if (!Number.isInteger(quantity)) {
         return null
     }
 
@@ -510,19 +513,10 @@ function shouldReturnEarly(
         return true
     }
 
-    const productExist =
-        findProductById(
-            productsFood,
-            normalizedId
-        )
-
-    const oneProduct =
-        findProductById(
-            state.PRODUCT,
-            normalizedId
-        )
-
-    return !productExist || !oneProduct
+    return !findProductById(
+        state.PRODUCT,
+        normalizedId
+    )
 }
 
 function handleNoStock(
@@ -530,17 +524,7 @@ function handleNoStock(
     sendNotification: SendNotificationFn,
     state: SalesState
 ): SalesState | null {
-    if (!productExist.manageStock) {
-        return null
-    }
-
-    const stock =
-        Number(productExist.stock)
-
-    if (
-        !Number.isFinite(stock) ||
-        stock <= 0
-    ) {
+    if (saleLimit(productExist) <= 0) {
         notifyNoStock(sendNotification)
         return state
     }
@@ -590,54 +574,15 @@ function handleRemoveProduct({
     }
 }
 
-function getFinalQuantity(
-    productExist: Product,
-    value: number
-): number {
-    if (!Number.isFinite(value)) {
-        return 0
-    }
-
-    const safeValue =
-        Math.max(0, value)
-
-    if (!productExist.manageStock) {
-        return safeValue
-    }
-
-    const stock =
-        Number(productExist.stock)
-
-    if (
-        !Number.isFinite(stock) ||
-        stock <= 0
-    ) {
-        return 0
-    }
-
-    return Math.min(
-        safeValue,
-        stock
-    )
-}
-
 function handleStockExceeded(
     requestedQuantity: number,
     productExist: Product,
     sendNotification: SendNotificationFn,
     oneProduct: Product
 ): void {
-    if (!productExist.manageStock) {
-        return
-    }
+    const stock = saleLimit(productExist)
 
-    const stock =
-        Number(productExist.stock)
-
-    if (
-        Number.isFinite(stock) &&
-        requestedQuantity > stock
-    ) {
+    if (requestedQuantity > stock) {
         notifyStockExceeded(
             sendNotification,
             oneProduct.pName ?? 'producto',
@@ -661,7 +606,8 @@ export const handleChangeNumber = (
     state: SalesState,
     action: SalesReducerAction,
     productsFood: Product[] = [],
-    sendNotification: SendNotificationFn
+    sendNotification: SendNotificationFn,
+    ownReservation: Readonly<Record<string, number>> = {}
 ): SalesState => {
     const event =
         getEventFromAction(action)
@@ -691,24 +637,18 @@ export const handleChangeNumber = (
     const normalizedId =
         normalizeProductId(id)
 
-    const productExist =
-        findProductById(
-            productsFood,
-            normalizedId
-        )
-
     const oneProduct =
         findProductById(
             state.PRODUCT,
             normalizedId
         )
 
-    if (
-        !productExist ||
-        !oneProduct
-    ) {
+    if (!oneProduct) {
         return state
     }
+
+    const productExist =
+        quantitySource(oneProduct, productsFood, ownReservation) as Product
 
     const parsedQuantity =
         parseQuantity(value)
@@ -758,8 +698,19 @@ export const handleChangeNumber = (
     /**
      * Stock validation only applies to positive quantities.
      */
-    const noStockResult =
-        handleNoStock(
+    const currentQuantity =
+        Number(oneProduct.ProQuantity)
+
+    const safeCurrentQuantity =
+        Number.isFinite(currentQuantity) &&
+        currentQuantity >= 0
+            ? currentQuantity
+            : 0
+
+    // Bajar la cantidad siempre se puede, aunque ya no queden unidades.
+    const noStockResult = parsedQuantity < safeCurrentQuantity
+        ? null
+        : handleNoStock(
             productExist,
             sendNotification,
             state
@@ -770,9 +721,10 @@ export const handleChangeNumber = (
     }
 
     const finalQuantity =
-        getFinalQuantity(
-            productExist,
-            parsedQuantity
+        allowedQuantity(
+            parsedQuantity,
+            safeCurrentQuantity,
+            saleLimit(productExist)
         )
 
     handleStockExceeded(
@@ -781,15 +733,6 @@ export const handleChangeNumber = (
         sendNotification,
         oneProduct
     )
-
-    const currentQuantity =
-        Number(oneProduct.ProQuantity)
-
-    const safeCurrentQuantity =
-        Number.isFinite(currentQuantity) &&
-        currentQuantity >= 0
-            ? currentQuantity
-            : 0
 
     /**
      * No change means no new state object.

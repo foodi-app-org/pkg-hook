@@ -122,6 +122,8 @@ query productFoodsAll(
       manageStock
       # On hand − committed to open table tabs (what can still be sold).
       reservedStock
+      # Parte de reservedStock apartada por daño o vencimiento.
+      blockedStock
       availableStock
       shortageStock
       carProId #Categoria a la cual pertenece el producto
@@ -163,6 +165,7 @@ query productFoodsAll(
       # TAX-3: el POS resuelve el impuesto de la línea con la misma regla del back.
       taxCode
       priceIncludesTax
+      supplyType
       # H1: impuesto efectivo del back (categoría → actividad → tienda). D-13: source UNCLASSIFIED = sin clasificar.
       taxPreview { code included source }
       pState
@@ -364,6 +367,8 @@ export const UPDATE_PRODUCT_FOOD = gql`
     updateProductFoods(input: $input) {
    	success
     message
+    # El alta ya se había hecho con este createKey: se devuelve el producto existente.
+    replayed
     errors {
       path
       message
@@ -405,6 +410,9 @@ export const UPDATE_PRODUCT_FOOD = gql`
       ProOutstanding
       ProDelivery
       ProVoltaje
+      taxCode
+      priceIncludesTax
+      supplyType
     }
     }
   }
@@ -611,6 +619,7 @@ export const EDIT_PRODUCT = gql`
     editProductFoods(input: $input) {
       success
       message
+      code
       errors {
         path
         message
@@ -646,8 +655,12 @@ export const GET_ONE_PRODUCTS_FOOD = gql`
       caId
       stock
       manageStock
+      minStock
+      maxStock
       # On hand − committed to open table tabs.
       reservedStock
+      # Parte de reservedStock apartada por daño o vencimiento.
+      blockedStock
       availableStock
       shortageStock
       dId
@@ -678,6 +691,7 @@ export const GET_ONE_PRODUCTS_FOOD = gql`
       # Impuesto: null = hereda de la tienda. taxPreview es null con impuestos desactivados.
       taxCode
       priceIncludesTax
+      supplyType
       taxPreview {
         code
         label
@@ -907,6 +921,8 @@ export const GET_ALL_EXTRA_PRODUCT = gql`
       stock
       # On hand − committed to open table tabs (sellable).
       reservedStock
+      # Parte de reservedStock apartada por daño o vencimiento.
+      blockedStock
       availableStock
       state
       createdAt

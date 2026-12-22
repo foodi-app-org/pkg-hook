@@ -4,8 +4,8 @@ import { gql } from '@apollo/client'
  * Query to fetch all device users with extended fields
  */
 export const GET_ALL_DEVICES = gql`
-  query getDeviceUsers {
-    getDeviceUsers {
+  query getDeviceUsers($deviceId: String) {
+    getDeviceUsers(deviceId: $deviceId) {
       dId
       id
       deviceId
@@ -23,6 +23,10 @@ export const GET_ALL_DEVICES = gql`
       dState
       createdAt
       updatedAt
+      userId
+      userName
+      userEmail
+      mine
     }
   }
 `

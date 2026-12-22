@@ -391,3 +391,29 @@ describe('F-01/R3: venta ya registrada no se anuncia como éxito genérico', () 
     expect(alreadyRegisteredSaleNotice('ok', 'A1', true)).toBeNull()
   })
 })
+
+describe('la huella ignora lo que el catálogo cambia sin cambiar la venta', () => {
+  const extra = { exPid: 'e1', quantity: 2, extraPrice: 1500, newExtraPrice: 3000, stock: 5, manageStock: true, updatedAt: '2026-12-21' }
+  const option = { opExPid: 'o1', updatedAt: '2026-12-21', ExtProductFoodsSubOptionalAll: [{ opSubExPid: 's1', check: true, updatedAt: '2026-12-21' }] }
+  const vars = (changes: object = {}, optional: object = option, line: object = {}) => saleIntentFingerprint(buildSaleVariables({
+    cliId: 'c1', tableId: null, pendingOrderId: null, change: 0, delivery: 0, tip: 0, deliveryCheckout: null, payId: 'cash', discountType: 'PERCENT', discountValue: 0,
+    totalProductsPrice: 10000, code: SALE_INTENT_PLACEHOLDER.code, shoppingCartRefCode: SALE_INTENT_PLACEHOLDER.cartRef,
+    input: [{ pId: 'p1', cantProducts: 1, ProPrice: 7000, dataExtra: [{ ...extra, ...changes }], dataOptional: [optional], ...line }]
+  }))
+
+  it('existencias, control y fechas nuevas: misma venta, se reutilizan las claves', () => {
+    const later = { ...option, updatedAt: '2026-12-22', ExtProductFoodsSubOptionalAll: [{ opSubExPid: 's1', check: true, updatedAt: '2026-12-22' }] }
+    expect(vars({ stock: 3, manageStock: false, updatedAt: '2026-12-22' }, later)).toBe(vars())
+  })
+
+  it.each([
+    ['cantidad del complemento', { quantity: 3 }, option, {}],
+    ['precio del complemento', { extraPrice: 1600 }, option, {}],
+    ['otro complemento', { exPid: 'e2' }, option, {}],
+    ['otra opción', {}, { ...option, ExtProductFoodsSubOptionalAll: [{ opSubExPid: 's2', check: true }] }, {}],
+    ['cantidad del producto', {}, option, { cantProducts: 2 }],
+    ['precio del producto', {}, option, { ProPrice: 8000 }]
+  ])('%s: es otra venta', (_label, changes, optional, line) => {
+    expect(vars(changes, optional, line)).not.toBe(vars())
+  })
+})

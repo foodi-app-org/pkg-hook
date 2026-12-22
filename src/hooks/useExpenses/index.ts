@@ -5,8 +5,9 @@ import type { PurchaseResult } from '../usePurchases'
 /** Referencia estable: `?? []` crearía un arreglo nuevo por render y dispararía efectos en bucle. */
 const EMPTY_LIST: never[] = []
 
-const EXPENSE_FIELDS = `id number thirdPartyId supplierName docKind docLabel issueDate dueDate accountingDate paymentMode status subtotal tax deductible nonRecoverable total paid balance reference notes voidReason
-  lines { categoryKey categoryLabel description amount tax deductible nonRecoverable } payments { id number method amount accountingDate reference }`
+const EXPENSE_FIELDS = `id number thirdPartyId supplierName docKind docLabel issueDate dueDate accountingDate paymentMode status subtotal tax deductible nonRecoverable total paid balance reference notes voidReason sessionId
+  lines { categoryKey categoryLabel description amount tax deductible nonRecoverable } payments { id number method amount accountingDate reference sessionId }
+  voidedPayments { id number method amount accountingDate voidReason }`
 
 const GET_EXPENSE_CATEGORIES = gql`
   query expenseCategories { expenseCategories { success message code categories { key label description } } }
@@ -30,7 +31,7 @@ const PAY_EXPENSE = gql`
   mutation payExpense($idempotencyKey: String!, $expenseId: ID!, $input: ExpensePaymentInput!) { payExpense(idempotencyKey: $idempotencyKey, expenseId: $expenseId, input: $input) { success message code expense { ${EXPENSE_FIELDS} } } }
 `
 const VOID_EXPENSE = gql`
-  mutation voidExpense($id: ID!, $reason: String!) { voidExpense(id: $id, reason: $reason) { success message code expense { ${EXPENSE_FIELDS} } } }
+  mutation voidExpense($id: ID!, $reason: String!, $returnSessionId: ID, $paymentId: ID) { voidExpense(id: $id, reason: $reason, returnSessionId: $returnSessionId, paymentId: $paymentId) { success message code cashReturned expense { ${EXPENSE_FIELDS} } } }
 `
 
 export type ExpensePaymentMode = 'CASH' | 'BANK' | 'CREDIT'
@@ -38,7 +39,8 @@ export type ExpenseDocKind = 'ELECTRONIC_INVOICE' | 'SUPPORT_DOCUMENT' | 'EQUIVA
 
 export interface ExpenseCategory { key: string, label: string, description: string }
 export interface ExpenseLine { categoryKey: string, categoryLabel: string, description: string, amount: string, tax: string, deductible: string, nonRecoverable: string }
-export interface ExpensePayment { id: string, number: number, method: 'CASH' | 'BANK', amount: string, accountingDate: string, reference: string | null }
+export interface ExpensePayment { id: string, number: number, method: 'CASH' | 'BANK', amount: string, accountingDate: string, reference: string | null, sessionId?: string | null }
+export interface ExpenseVoidedPayment { id: string, number: number, method: 'CASH' | 'BANK', amount: string, accountingDate: string, voidReason: string | null }
 export interface Expense {
   id: string
   number: number
@@ -62,8 +64,12 @@ export interface Expense {
   reference: string | null
   notes: string | null
   voidReason: string | null
+  /** Caja de donde salió el efectivo; nulo si no fue en efectivo. */
+  sessionId?: string | null
   lines: ExpenseLine[]
   payments: ExpensePayment[]
+  /** Pagos anulados; ausente si el servidor es anterior. */
+  voidedPayments?: ExpenseVoidedPayment[]
 }
 export interface ExpenseCategoryTotal { categoryKey: string, categoryLabel: string, count: number, amount: string }
 export interface ExpenseSummary { from: string, to: string, count: number, total: string, byCategory: ExpenseCategoryTotal[] }
@@ -120,7 +126,8 @@ export const useExpenseMutations = () => {
   const [register, registerState] = useMutation(REGISTER_EXPENSE, { refetchQueries })
   const [pay, payState] = useMutation(PAY_EXPENSE, { refetchQueries })
   const [voidOne, voidState] = useMutation(VOID_EXPENSE, { refetchQueries })
-  type ExpenseResult = PurchaseResult & { expense: Expense | null }
+  /** `cashReturned`: false si la caja ya había revertido ese efectivo y no volvió a entrar. */
+  type ExpenseResult = PurchaseResult & { expense: Expense | null, cashReturned?: boolean | null }
   return {
     registerExpense: async (idempotencyKey: string, input: ExpenseInput) => (await register({ variables: { idempotencyKey, input: {
       thirdPartyId: input.thirdPartyId ?? null, docKind: input.docKind, docPrefix: input.docPrefix ?? null, docNumber: input.docNumber ?? null, issueDate: input.issueDate, dueDate: input.dueDate ?? null,
@@ -130,7 +137,8 @@ export const useExpenseMutations = () => {
     payExpense: async (idempotencyKey: string, expenseId: string, input: ExpensePaymentInput) => (await pay({ variables: { idempotencyKey, expenseId, input: {
       amount: input.amount, method: input.method, sessionId: input.sessionId ?? null, reference: input.reference ?? null
     } } })).data?.payExpense as ExpenseResult,
-    voidExpense: async (id: string, reason: string) => (await voidOne({ variables: { id, reason } })).data?.voidExpense as ExpenseResult,
+    /** `returnSessionId`: caja abierta de quien anula cuando la original ya se cerró. `paymentId`: anula solo ese pago del gasto a crédito. */
+    voidExpense: async (id: string, reason: string, returnSessionId?: string | null, paymentId?: string | null) => (await voidOne({ variables: { id, reason, returnSessionId: returnSessionId ?? null, paymentId: paymentId ?? null } })).data?.voidExpense as ExpenseResult,
     saving: registerState.loading || payState.loading || voidState.loading
   }
 }

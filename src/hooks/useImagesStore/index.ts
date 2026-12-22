@@ -245,13 +245,13 @@ export const useImageStore = ({
       setIsUpdatingBanner(false)
     }
   }
-  const onTargetClickLogo = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const onTargetClickLogo = (e: React.MouseEvent) => {
     e.preventDefault()
     if (fileInputRefLogo.current) {
       fileInputRefLogo.current.click()
     }
   }
-  const onTargetClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+  const onTargetClick = (e: React.MouseEvent) => {
     e.preventDefault()
     if (fileInputRef.current) {
       fileInputRef.current.click()

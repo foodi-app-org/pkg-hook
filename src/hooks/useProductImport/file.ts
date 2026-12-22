@@ -16,10 +16,10 @@ const FILE_ERROR_MESSAGE: Readonly<Record<ProductImportFileErrorCode, string>> =
   UNSUPPORTED_TYPE: 'Este tipo de archivo no se puede importar. Usa un archivo de Excel (.xlsx o .xls) o CSV.',
   TOO_LARGE: 'El archivo pesa más de 10 MB. Divídelo en archivos más pequeños.',
   EMPTY: 'El archivo está vacío.',
-  NO_HEADERS: 'La primera fila debe tener los nombres de las columnas (por ejemplo: Nombre, Precio, Cantidad).',
+  NO_HEADERS: 'El archivo debe tener una fila con los nombres de las columnas (por ejemplo: Nombre, Precio, Cantidad).',
   NO_ROWS: 'El archivo solo tiene los nombres de las columnas. Agrega al menos un producto.',
   TOO_MANY_ROWS: 'El archivo tiene más de 20.000 productos. Divídelo en varios archivos.',
-  UNREADABLE: 'No se pudo leer el archivo. Puede estar dañado o protegido con contraseña.'
+  UNREADABLE: 'No pudimos leer el archivo. Puede estar dañado o protegido con contraseña: ábrelo en Excel, guárdalo de nuevo y vuelve a cargarlo.'
 }
 
 export class ProductImportFileError extends Error {
@@ -74,6 +74,13 @@ export const decodeProductImportText = (bytes: Uint8Array): { text: string, enco
   }
 }
 
+// Un archivo con extensión de Excel que no es un libro solo sirve si es texto en columnas; si no, está dañado
+// (o es una página web guardada como .xls, que Excel sí abre y permite volver a guardar).
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000E-\u001F]/
+const isDelimitedText = (text: string): boolean =>
+  !CONTROL_CHARS.test(text) && !/^\s*</.test(text) && SEPARATORS.some(separator => countOutsideQuotes(text.split(/\r\n|\n|\r/).find(line => line.trim() !== '') ?? '', separator) > 0)
+
 const countOutsideQuotes = (line: string, separator: string): number => {
   let count = 0
   let quoted = false
@@ -83,9 +90,12 @@ const countOutsideQuotes = (line: string, separator: string): number => {
   return count
 }
 
-// El separador es el que aparece en el encabezado y se repite igual en más filas.
+// El separador es el que aparece en el encabezado y se repite igual en más filas. Encima puede haber títulos.
 export const detectCsvSeparator = (text: string): string => {
-  const lines = text.split(/\r\n|\n|\r/).filter(line => line.trim() !== '').slice(0, 10)
+  const lines = text.split(/\r\n|\n|\r/).filter(line => line.trim() !== '').slice(0, HEADER_SEARCH_ROWS)
+  const named = lines.findIndex(line => SEPARATORS.some(separator => looksLikeHeader(parseCsvText(line, separator)[0] ?? [])))
+  const start = named >= 0 ? named : Math.max(0, lines.findIndex(line => SEPARATORS.some(separator => countOutsideQuotes(line, separator) > 0)))
+  lines.splice(0, start)
   const header = lines[0]
   if (header === undefined) {return ','}
   let best: { separator: string, consistent: number, count: number } | null = null
@@ -147,6 +157,8 @@ const sheetCellText = (cell: XLSX.CellObject | undefined): string => {
   return String(cell.v).trim()
 }
 
+const TEMPLATE_HELP_SHEETS: readonly string[] = ['Opciones', 'Instrucciones']
+
 const readWorkbook = (bytes: Uint8Array): { table: string[][], sheetName: string, warnings: string[] } => {
   let workbook: XLSX.WorkBook
   try {
@@ -169,15 +181,28 @@ const readWorkbook = (bytes: Uint8Array): { table: string[][], sheetName: string
     }
     table.push(row)
   }
-  const warnings = withData.length > 1 ? [`El archivo tiene ${withData.length} hojas con datos. Solo se importa la primera: «${sheetName}».`] : []
+  // «Opciones» e «Instrucciones» son las hojas de ayuda de la plantilla oficial: no hay nada que advertir.
+  const extra = withData.slice(1).filter(name => !TEMPLATE_HELP_SHEETS.includes(name))
+  const warnings = extra.length > 0 ? [`El archivo tiene ${withData.length} hojas con datos. Solo se importa la primera: «${sheetName}».`] : []
   return { table, sheetName, warnings }
 }
 
+// Fila de ejemplo de la plantilla oficial (versiones anteriores la traían en la hoja de productos): no es un producto.
+const isTemplateExample = (row: readonly string[]): boolean => row.includes('Gaseosa cola 400 ml') && row.some(cell => /^0?7701234567890$/.test(cell))
 const lastFilled = (row: readonly string[]): number => {
   for (let index = row.length - 1; index >= 0; index -= 1) {
     if (row[index] !== '') {return index}
   }
   return -1
+}
+
+// Muchos inventarios traen el nombre del negocio o la fecha encima: el encabezado es la primera fila con dos o más
+// columnas reconocidas. Si ninguna lo es, se conserva la primera fila con datos.
+const HEADER_SEARCH_ROWS = 20
+const looksLikeHeader = (row: readonly string[]): boolean => suggestColumnMapping(row).mapping.filter(field => field !== null).length >= 2
+const findHeaderRow = (table: readonly string[][], firstRow: number): number => {
+  const found = table.slice(firstRow, firstRow + HEADER_SEARCH_ROWS).findIndex(looksLikeHeader)
+  return found < 0 ? firstRow : firstRow + found
 }
 
 /**
@@ -214,13 +239,16 @@ export const parseProductImportFile = async (file: ProductImportFileSource): Pro
   } else {
     const { text, encoding } = decodeProductImportText(bytes)
     if (text.includes('\u0000')) {throw new ProductImportFileError(extension === '.csv' ? 'UNSUPPORTED_TYPE' : 'UNREADABLE')}
+    if (extension !== '.csv' && !isDelimitedText(text)) {throw new ProductImportFileError('UNREADABLE')}
     if (encoding === 'windows-1252') {warnings.push('El archivo no está guardado en UTF-8. Se leyó con la codificación de Excel para Windows; revisa que las tildes y la ñ se vean bien.')}
     if (extension !== '.csv') {warnings.push('El archivo tiene extensión de Excel pero su contenido es texto separado por delimitadores. Se leyó como CSV.')}
     table = parseCsvText(text, detectCsvSeparator(text)).map(row => row.map(cell => cell.trim()))
   }
 
-  const headerIndex = table.findIndex(row => lastFilled(row) >= 0)
-  if (headerIndex < 0) {throw new ProductImportFileError('EMPTY')}
+  const firstRow = table.findIndex(row => lastFilled(row) >= 0)
+  if (firstRow < 0) {throw new ProductImportFileError('EMPTY')}
+  const headerIndex = findHeaderRow(table, firstRow)
+  if (headerIndex > firstRow) {warnings.push(`Los nombres de las columnas están en la fila ${headerIndex + 1}. Lo que hay encima no se importa.`)}
   const headerRow = table[headerIndex]
   const named = headerRow.filter(cell => cell !== '')
   if (named.every(cell => NUMERIC_ONLY.test(cell))) {throw new ProductImportFileError('NO_HEADERS')}
@@ -228,15 +256,18 @@ export const parseProductImportFile = async (file: ProductImportFileSource): Pro
   const rows: string[][] = []
   const rowNumbers: number[] = []
   let width = lastFilled(headerRow) + 1
+  let exampleRow: number | null = null
   for (let index = headerIndex + 1; index < table.length; index += 1) {
     const filled = lastFilled(table[index]) + 1
     if (filled === 0) {continue}
+    if (isTemplateExample(table[index])) { exampleRow = index + 1; continue }
     width = Math.max(width, filled)
     rows.push(table[index])
     rowNumbers.push(index + 1)
     if (rows.length > PRODUCT_IMPORT_MAX_ROWS) {throw new ProductImportFileError('TOO_MANY_ROWS')}
   }
   if (rows.length === 0) {throw new ProductImportFileError('NO_ROWS')}
+  if (exampleRow !== null) {warnings.push(`La fila ${exampleRow} es el ejemplo de la plantilla y no se importará.`)}
 
   const headers = Array.from({ length: width }, (_, index) => headerRow[index] || `Columna ${index + 1}`)
   const unnamed = headers.filter((_, index) => !headerRow[index]).length
@@ -271,7 +302,8 @@ export const PRODUCT_IMPORT_FIELDS: readonly ProductImportFieldDefinition[] = [
   { key: 'supplierSku', label: 'Referencia del proveedor', required: false },
   { key: 'taxCode', label: 'Impuesto de venta', required: false },
   { key: 'purchaseTaxCode', label: 'IVA de compra', required: false },
-  { key: 'costIncludesTax', label: 'Costo incluye IVA', required: false }
+  { key: 'costIncludesTax', label: 'Costo incluye IVA', required: false },
+  { key: 'supplyType', label: 'Preparado o comprado', required: false }
 ]
 
 // Sin tildes ni mayúsculas; guiones, puntos y símbolos como espacio: «PRECIO_AL_PUBLICO» → «precio al publico».
@@ -280,21 +312,23 @@ export const normalizeHeader = (header: string): string =>
 
 /** Sinónimos ya normalizados, del más al menos específico: el primero que aparezca gana el campo. */
 const FIELD_SYNONYMS: Readonly<Record<ProductImportFieldKey, readonly string[]>> = {
-  name: ['nombre', 'nombre del producto', 'nombre producto', 'producto', 'articulo', 'item', 'name', 'product', 'descripcion', 'description'],
-  barcode: ['codigo de barras', 'codigo barras', 'codigo de barra', 'cod barras', 'ean', 'ean13', 'ean 13', 'upc', 'barcode', 'bar code', 'referencia', 'ref'],
-  // «Referencia (SKU)» es el encabezado de la plantilla oficial (import-template.ts del servidor).
-  sku: ['referencia sku', 'sku', 'codigo', 'codigo interno', 'codigo producto', 'codigo del producto', 'cod', 'code', 'plu'],
+  name: ['nombre', 'nombre del producto', 'nombre producto', 'producto', 'articulo', 'item', 'nombre articulo', 'nombre del articulo', 'name', 'product', 'descripcion', 'descripcion producto', 'descripcion del producto', 'description', 'detalle'],
+  barcode: ['codigo de barras', 'codigo barras', 'codigo de barra', 'codigo barra', 'cod barras', 'cod de barras', 'cod barra', 'ean', 'ean13', 'ean 13', 'upc', 'barcode', 'bar code', 'referencia', 'ref'],
+  // «Código interno (SKU)» es el encabezado de la plantilla oficial (import-template.ts del servidor); «Referencia (SKU)», el de versiones anteriores.
+  sku: ['codigo interno sku', 'referencia sku', 'sku', 'codigo', 'codigo interno', 'cod interno', 'codigo producto', 'cod producto', 'codigo del producto', 'cod', 'code', 'plu'],
   category: ['categoria', 'categoria del producto', 'categoria producto', 'category', 'linea', 'familia', 'grupo', 'departamento'],
-  salePrice: ['precio de venta', 'precio venta', 'precio', 'pvp', 'precio al publico', 'precio publico', 'valor de venta', 'valor venta', 'sale price', 'price'],
-  unitCost: ['costo', 'costo unitario', 'valor de compra', 'valor compra', 'precio de compra', 'precio compra', 'costo de compra', 'coste', 'cost', 'unit cost'],
-  quantity: ['cantidad', 'stock', 'existencias', 'existencia', 'inventario', 'unidades', 'cant', 'qty', 'quantity'],
+  salePrice: ['precio de venta', 'precio venta', 'precio', 'pvp', 'precio al publico', 'precio publico', 'valor de venta', 'valor venta', 'precio de venta unitario', 'precio venta unitario', 'precio vta', 'vr venta', 'vlr venta', 'precio und', 'precio unidad', 'precio unitario', 'sale price', 'price'],
+  unitCost: ['costo', 'costo unitario', 'valor de compra', 'valor compra', 'precio de compra', 'precio compra', 'costo de compra', 'costo und', 'costo unidad', 'costo unit', 'costo uni', 'costo x und', 'costo x unidad', 'costo por unidad', 'vr costo', 'vlr costo', 'valor costo', 'ultimo costo', 'coste', 'cost', 'unit cost'],
+  quantity: ['cantidad', 'stock', 'existencias', 'existencia', 'inventario', 'unidades', 'cant', 'cant und', 'stock actual', 'existencia actual', 'cantidad disponible', 'qty', 'quantity'],
   supplier: ['proveedor', 'nombre proveedor', 'nombre del proveedor', 'supplier', 'vendor'],
   supplierSku: ['referencia proveedor', 'referencia del proveedor', 'ref proveedor', 'codigo proveedor', 'codigo del proveedor', 'sku proveedor', 'supplier sku'],
   // La plantilla anterior trae «IMPUESTO (%)» (porcentaje informativo) y «CATEGORÍA IMPUESTO» (código): gana el código.
   taxCode: ['categoria impuesto', 'categoria de impuesto', 'codigo impuesto', 'codigo de impuesto', 'tipo de impuesto', 'impuesto', 'impuesto de venta', 'iva', 'tax', 'tax code'],
   // Solo encabezados explícitos de compra: «IVA» a secas sigue siendo el impuesto de venta (nunca se deriva uno del otro).
   purchaseTaxCode: ['iva de compra', 'iva compra', 'impuesto de compra', 'impuesto compra', 'tarifa de compra', 'purchase tax'],
-  costIncludesTax: ['costo incluye iva', 'costo con iva', 'costo iva incluido', 'incluye iva', 'cost includes tax']
+  costIncludesTax: ['costo incluye iva', 'costo con iva', 'costo iva incluido', 'incluye iva', 'cost includes tax'],
+  // «Tipo» a secas no: en otros sistemas nombra la clase del producto (bebida, aseo…).
+  supplyType: ['preparado o comprado', 'comprado o preparado', 'tipo de abastecimiento']
 }
 
 /** Campo del sistema por columna del archivo (mismo índice que `headers`); null = «No importar». */
@@ -345,7 +379,7 @@ export const parseImportQuantity = (value: string): number | null => {
 
 const quantityColumn = (mapping: ProductImportColumnMapping): number => mapping.indexOf('quantity')
 
-// Filas (número real) cuya cantidad tiene texto que no es un entero: se envían sin cantidad.
+// Filas (número real) cuya cantidad tiene texto que no es un entero: quedan con error hasta corregirlas.
 export const invalidQuantityRows = (parsed: Pick<ParsedProductImportFile, 'rows' | 'rowNumbers'>, mapping: ProductImportColumnMapping): number[] => {
   const column = quantityColumn(mapping)
   if (column < 0) {return []}
@@ -373,7 +407,11 @@ export const buildImportRows = (parsed: Pick<ParsedProductImportFile, 'rows' | '
       if (value !== '') {filled = true}
       // Dos columnas hacia el mismo campo: se conserva el primer valor con contenido.
       if (row[field] !== undefined && row[field] !== null) {return}
-      if (field === 'quantity') {row.quantity = value === '' ? null : parseImportQuantity(value)} else {row[field] = value === '' ? null : value}
+      if (field === 'quantity') {
+        row.quantity = value === '' ? null : parseImportQuantity(value)
+        // El servidor marca la fila con el texto original; si se perdiera, entraría sin existencias.
+        if (value !== '' && row.quantity === null) {row.quantityText = value}
+      } else {row[field] = value === '' ? null : value}
     })
     if (filled) {result.push(row)}
   })

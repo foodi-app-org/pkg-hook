@@ -1,7 +1,7 @@
 import { useApolloClient, useMutation, useQuery } from '@apollo/client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { downloadReportFile } from './downloadReportFile'
+import { displayReportFileName, downloadReportFile } from './downloadReportFile'
 import {
   CANCEL_REPORT_JOB,
   DOWNLOAD_REPORT,
@@ -68,6 +68,8 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
   const [activeJob, setActiveJob] = useState<ReportJob | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const submittingRef = useRef(false)
+  const actionsInFlight = useRef(new Set<string>())
 
   // Jobs that were started during THIS session and are eligible for one
   // automatic download. Guards against auto-downloading historical jobs and
@@ -85,6 +87,7 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
   const {
     data: recentData,
     loading: recentLoading,
+    error: recentQueryError,
     refetch: refetchRecent
   } = useQuery(GET_RECENT_REPORT_REQUESTS, {
     variables: { limit: recentLimit },
@@ -95,7 +98,9 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
   const [cancelJob] = useMutation(CANCEL_REPORT_JOB)
   const [retryJob] = useMutation(RETRY_REPORT_JOB)
 
-  const recentRequests: ReportJob[] = recentData?.getRecentReportRequests?.jobs ?? []
+  const recentPayload = recentData?.getRecentReportRequests
+  const recentRequests: ReportJob[] = recentPayload?.jobs ?? []
+  const recentError = recentQueryError ?? (recentPayload?.success === false ? new Error('No se pudo consultar el historial.') : undefined)
 
   /**
    * Fetches the downloadable file name and triggers the OS download.
@@ -118,26 +123,28 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
             description: result?.message ?? 'El archivo no está disponible.',
             backgroundColor: 'error'
           })
+          void refetchRecent().catch(() => undefined)
           return false
         }
-        await downloadReportFile(buildFileUrl(result.fileName), result.fileName, result.mimeType ?? undefined)
+        const savedName = displayReportFileName(result.fileName)
+        await downloadReportFile(buildFileUrl(result.fileName), savedName, result.mimeType ?? undefined)
         downloadedJobIds.current.add(job.id)
         sendNotification({
           title: 'Reporte descargado',
-          description: `Archivo generado: ${result.fileName}`,
+          description: `Archivo guardado: ${savedName}`,
           backgroundColor: 'success'
         })
         return true
       } catch (e) {
         sendNotification({
           title: 'Error al descargar',
-          description: e instanceof Error ? e.message : 'Error desconocido',
+          description: 'Revisa la conexión e intenta descargar el archivo nuevamente.',
           backgroundColor: 'error'
         })
         return false
       }
     },
-    [client, sendNotification]
+    [client, sendNotification, refetchRecent]
   )
 
   /**
@@ -151,7 +158,7 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
       if (handledTerminalIds.current.has(job.id)) return
       handledTerminalIds.current.add(job.id)
 
-      void refetchRecent()
+      void refetchRecent().catch(() => undefined)
       if (job.status === 'COMPLETED') {
         if (autoDownload && sessionJobIds.current.has(job.id)) {
           void performDownload(job, true)
@@ -159,7 +166,7 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
       } else if (job.status === 'FAILED') {
         sendNotification({
           title: 'Generación fallida',
-          description: job.errorMessage ?? 'No se pudo generar el reporte.',
+          description: 'No se pudo generar el archivo. Puedes reintentar desde el historial.',
           backgroundColor: 'error'
         })
       }
@@ -209,7 +216,13 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
    */
   const submit = useCallback(
     async (input: ReportExportInput): Promise<ReportJob | null> => {
-      if (isSubmitting) return null
+      if (submittingRef.current) return null
+      // Same invariant as retry: never replace a job that is still running.
+      if (activeJob?.status === 'PENDING' || activeJob?.status === 'PROCESSING') {
+        sendNotification({ title: 'Espera a que termine el reporte en curso', description: 'Podrás generar otro cuando finalice la generación actual.', backgroundColor: 'info' })
+        return null
+      }
+      submittingRef.current = true
       setIsSubmitting(true)
       setError(null)
       try {
@@ -229,11 +242,11 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
         // id somehow repeats (retry creates a new id, so this is defensive).
         handledTerminalIds.current.delete(job.id)
         setActiveJob(job)
-        void refetchRecent()
+        void refetchRecent().catch(() => undefined)
 
         // Terminal handling (incl. fast-path auto-download) is driven by the
         // activeJob effect; here we only surface the in-progress notification.
-        if (job.status !== 'COMPLETED') {
+        if (job.status === 'PENDING' || job.status === 'PROCESSING') {
           sendNotification({
             title: 'Reporte en proceso',
             description: job.status === 'PENDING' ? 'La solicitud fue encolada.' : 'Generando el reporte...',
@@ -241,16 +254,21 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
           })
         }
         return job
-      } catch (e) {
-        const message = e instanceof Error ? e.message : 'Error desconocido'
+      } catch {
+        // The immediate path creates and processes the job within this request, so a
+        // transport error does not prove nothing was created: refresh the history and
+        // never claim the request was not sent (a blind resend would duplicate it).
+        void refetchRecent().catch(() => undefined)
+        const message = 'No se pudo confirmar la solicitud. Revisa el historial antes de volver a intentarlo.'
         setError(message)
         sendNotification({ title: 'Error', description: message, backgroundColor: 'error' })
         return null
       } finally {
+        submittingRef.current = false
         setIsSubmitting(false)
       }
     },
-    [isSubmitting, requestExport, refetchRecent, sendNotification]
+    [requestExport, refetchRecent, sendNotification, activeJob]
   )
 
   /**
@@ -269,15 +287,25 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
    */
   const cancel = useCallback(
     async (jobId: string): Promise<void> => {
-      const { data } = await cancelJob({ variables: { jobId } })
-      const payload = data?.cancelReportJob
-      sendNotification({
-        title: payload?.success ? 'Solicitud cancelada' : 'No se pudo cancelar',
-        description: payload?.message ?? '',
-        backgroundColor: payload?.success ? 'success' : 'error'
-      })
-      void refetchRecent()
-      if (payload?.job && activeJob?.id === jobId) setActiveJob(payload.job)
+      if (actionsInFlight.current.has(jobId)) return
+      actionsInFlight.current.add(jobId)
+      try {
+        const { data } = await cancelJob({ variables: { jobId } })
+        const payload = data?.cancelReportJob
+        sendNotification({
+          title: payload?.success ? 'Solicitud cancelada' : 'No se pudo cancelar',
+          description: payload?.message ?? '',
+          backgroundColor: payload?.success ? 'success' : 'error'
+        })
+        void refetchRecent().catch(() => undefined)
+        if (payload?.job && activeJob?.id === jobId) setActiveJob(payload.job)
+      } catch {
+        // The cancellation may have landed before the transport failed: show the real state.
+        void refetchRecent().catch(() => undefined)
+        sendNotification({ title: 'No se pudo confirmar la cancelación', description: 'Revisa el historial antes de volver a intentarlo.', backgroundColor: 'error' })
+      } finally {
+        actionsInFlight.current.delete(jobId)
+      }
     },
     [cancelJob, refetchRecent, sendNotification, activeJob]
   )
@@ -287,23 +315,44 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
    */
   const retry = useCallback(
     async (jobId: string): Promise<void> => {
-      const { data } = await retryJob({ variables: { jobId } })
-      const payload = data?.retryReportJob
-      if (payload?.success && payload.job) {
-        sessionJobIds.current.add(payload.job.id)
-        handledTerminalIds.current.delete(payload.job.id)
-        // Terminal handling (incl. auto-download for a fast retry) is driven by
-        // the activeJob effect once this state lands.
-        setActiveJob(payload.job)
+      if (actionsInFlight.current.has(jobId) || submittingRef.current) return
+      // A retry would replace the job in progress, dropping its subscription,
+      // polling and pending auto-download. Only one job is tracked at a time.
+      if (activeJob?.status === 'PENDING' || activeJob?.status === 'PROCESSING') {
+        sendNotification({ title: 'Espera a que termine el reporte en curso', description: 'Podrás reintentar cuando finalice la generación actual.', backgroundColor: 'info' })
+        return
       }
-      sendNotification({
-        title: payload?.success ? 'Reintentando' : 'No se pudo reintentar',
-        description: payload?.message ?? '',
-        backgroundColor: payload?.success ? 'info' : 'error'
-      })
-      void refetchRecent()
+      actionsInFlight.current.add(jobId)
+      submittingRef.current = true
+      setIsSubmitting(true)
+      setError(null)
+      try {
+        const { data } = await retryJob({ variables: { jobId } })
+        const payload = data?.retryReportJob
+        if (payload?.success && payload.job) {
+          sessionJobIds.current.add(payload.job.id)
+          handledTerminalIds.current.delete(payload.job.id)
+          // Terminal handling (incl. auto-download for a fast retry) is driven by
+          // the activeJob effect once this state lands.
+          setActiveJob(payload.job)
+        }
+        sendNotification({
+          title: payload?.success ? 'Reintentando' : 'No se pudo reintentar',
+          description: payload?.message ?? '',
+          backgroundColor: payload?.success ? 'info' : 'error'
+        })
+        void refetchRecent().catch(() => undefined)
+      } catch {
+        // Same as submit: the retry may have been created before the transport failed.
+        void refetchRecent().catch(() => undefined)
+        sendNotification({ title: 'No se pudo confirmar el reintento', description: 'Revisa el historial antes de volver a intentarlo.', backgroundColor: 'error' })
+      } finally {
+        submittingRef.current = false
+        actionsInFlight.current.delete(jobId)
+        setIsSubmitting(false)
+      }
     },
-    [retryJob, refetchRecent, sendNotification]
+    [retryJob, refetchRecent, sendNotification, activeJob]
   )
 
   // Reconciliation on mount / route re-entry: if there is no active job but the
@@ -370,12 +419,13 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
     error,
     recentRequests,
     isLoadingRecent: recentLoading,
+    recentError,
     submit,
     downloadReport,
     cancel,
     retry,
     refetchRecent: () => {
-      void refetchRecent()
+      void refetchRecent().catch(() => undefined)
     }
   }
 }

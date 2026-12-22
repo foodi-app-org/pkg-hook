@@ -55,8 +55,8 @@ export const SET_PENDING_SALE_STATUS = gql`
 `
 
 export const SET_PENDING_SALE_REFERENCE = gql`
-  mutation setPendingSaleReference($id: ID!, $reference: String) {
-    setPendingSaleReference(id: $id, reference: $reference) { ${RESULT} }
+  mutation setPendingSaleReference($id: ID!, $reference: String, $expectedVersion: Int) {
+    setPendingSaleReference(id: $id, reference: $reference, expectedVersion: $expectedVersion) { ${RESULT} }
   }
 `
 

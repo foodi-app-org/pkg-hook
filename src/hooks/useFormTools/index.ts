@@ -51,7 +51,7 @@ export const useFormTools = ({
   }, [onValidityChange])
 
   // Handle Change - ahora además valida el step correspondiente (si puede) y actualiza `disabled`
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>, error: boolean) => {
+  const handleChange = useCallback((e: { target: { name: string; value: string } }, error = false) => {
     const target = e.target as HTMLInputElement
     setDataForm(prev => ({ ...prev, [target.name]: target.value }))
     setErrorForm(prev => ({ ...prev, [target.name]: error }))

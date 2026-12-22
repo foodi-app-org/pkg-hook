@@ -14,6 +14,8 @@ export enum ProductStatus {
 export interface UpdateStatusProductInput {
   pId: string
   pState: ProductStatus
+  /** Estado que muestra la pantalla: si otra persona ya lo cambió, no se toca. */
+  expectedState?: number | null
 }
 
 export interface UpdateStatusProductData {
@@ -33,6 +35,7 @@ interface UpdateStatusProductMutation {
 }
 
 interface UpdateStatusProductVariables {
+  expectedState?: number | null
   pId: string
   pState: ProductStatus
 }
@@ -44,10 +47,12 @@ export const UPDATE_STATUS_PRODUCT = gql`
   mutation UpdateStatusProduct(
     $pId: ID!
     $pState: Int
+    $expectedState: Int
   ) {
     updateStatusProduct(
       pId: $pId
       pState: $pState
+      expectedState: $expectedState
     ) {
       success
       message
@@ -81,7 +86,7 @@ export const useUpdateStatusProduct = () => {
     async (
       input: UpdateStatusProductInput
     ): Promise<UpdateStatusProductResponse | null> => {
-      const { pId, pState } = input
+      const { pId, pState, expectedState } = input
 
       if (!pId) {
         throw new Error('El identificador del producto es requerido')
@@ -90,7 +95,8 @@ export const useUpdateStatusProduct = () => {
       const result = await mutate({
         variables: {
           pId,
-          pState
+          pState,
+          expectedState
         }
       })
 

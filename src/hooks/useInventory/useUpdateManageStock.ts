@@ -31,7 +31,7 @@ export const useUpdateManageStock = () => {
    * @param input.manageStock
    * @returns {Promise<Object>} Mutation response
    */
-  const updateManageStock = async (input: { pId: string; stock: number; manageStock: boolean }) => {
+  const updateManageStock = async (input: { pId: string; stock?: number; manageStock: boolean }) => {
     try {
       const { data } = await updateManageStockMutation({ variables: { input } })
       return data?.updateManageStock
@@ -43,5 +43,5 @@ export const useUpdateManageStock = () => {
     }
   }
 
-  return [updateManageStock, { data, loading, error }]
+  return [updateManageStock, { data, loading, error }] as const
 }

@@ -354,7 +354,8 @@ export const useCreateClient = ({
 
 /**
  * Edita el perfil de un cliente. Pasar `updateAt` conocido en `input` para detectar conflictos.
- * La entidad normalizada de Apollo se actualiza por `cliId`.
+ * Refresca listados: `Clients` no tiene identidad en la caché, así que la respuesta no actualiza la fila por sí sola
+ * y la siguiente edición enviaría un `updateAt` viejo.
  * @param root0
  * @param root0.sendNotification
  * @returns [editFn, { loading, error, data }]
@@ -368,6 +369,8 @@ export const useEditClient = ({
   const [editOneClient, { loading, error, data }] = useMutation<EditOneClientResponse, EditOneClientVars>(
     EDIT_ONE_CLIENT,
     {
+      refetchQueries: [LIST_OPERATION],
+      awaitRefetchQueries: false,
       onError: (err) => {
         sendNotification({
           title: 'Error',

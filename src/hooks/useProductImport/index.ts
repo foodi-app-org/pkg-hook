@@ -48,6 +48,7 @@ export * from './types'
 const EMPTY_LIST: never[] = []
 const CONNECTION_ERROR = 'No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.'
 const POLL_MS = 3000
+const SILENCE_MS = 4 * POLL_MS
 /** Consultas que dependen de las filas del borrador. */
 const ROW_QUERIES = ['productImportRows', 'productImportRowCount', 'productImport']
 
@@ -62,6 +63,8 @@ export const cleanProductImportFilter = (filter: ProductImportRowFilter | null |
   if (filter.state) {clean.state = filter.state}
   if (filter.stockMode) {clean.stockMode = filter.stockMode}
   if (filter.issueLevel) {clean.issueLevel = filter.issueLevel}
+  if (filter.unresolvedCategory) {clean.unresolvedCategory = true}
+  if (filter.existingDecision) {clean.existingDecision = filter.existingDecision}
   if (filter.profitStatus) {clean.profitStatus = filter.profitStatus}
   if (filter.category?.trim()) {clean.category = filter.category.trim()}
   if (filter.supplier?.trim()) {clean.supplier = filter.supplier.trim()}
@@ -395,7 +398,14 @@ export const useProductImportProgress = (jobId?: string | null, { enabled = true
   const job = ((data?.productImport as ProductImportJobPayload | undefined)?.job ?? null) as ProductImportJob | null
   const event = (subscription.data?.productImportProgress ?? null) as ProductImportProgress | null
   const lastEventAt = useRef(0)
-  useEffect(() => { if (event) {lastEventAt.current = Date.now()} }, [event])
+  const lastContactAt = useRef(0)
+  const [disconnected, setDisconnected] = useState(false)
+  useEffect(() => {
+    if (!event) {return}
+    lastEventAt.current = Date.now()
+    lastContactAt.current = lastEventAt.current
+    setDisconnected(false)
+  }, [event])
 
   const fromJob: ProductImportProgress | null = job ? { jobId: job.id, status: job.status, totalRows: job.totalRows, processedRows: job.processedRows, failedRows: job.failedRows } : null
   const fresher = event && event.jobId === jobId && (!fromJob || PRODUCT_IMPORT_FINAL_STATUSES.includes(event.status) || event.processedRows >= fromJob.processedRows)
@@ -403,11 +413,21 @@ export const useProductImportProgress = (jobId?: string | null, { enabled = true
   const finished = progress ? PRODUCT_IMPORT_FINAL_STATUSES.includes(progress.status) : false
 
   useEffect(() => {
-    if (skip || finished) {return undefined}
+    if (skip || finished) { setDisconnected(false); return undefined }
+    let active = true
+    lastContactAt.current = Date.now()
     const timer = setInterval(() => {
-      if (Date.now() - lastEventAt.current >= POLL_MS) {void refetch().catch(() => undefined)}
+      if (Date.now() - lastEventAt.current < POLL_MS) {return}
+      // Un servidor que no responde ni falla también es una conexión perdida.
+      if (Date.now() - lastContactAt.current >= SILENCE_MS) {setDisconnected(true)}
+      refetch().then(result => {
+        if (!active) {return}
+        if (result.error || result.errors?.length) { setDisconnected(true); return }
+        lastContactAt.current = Date.now()
+        setDisconnected(false)
+      }).catch(() => { if (active) {setDisconnected(true)} })
     }, POLL_MS)
-    return () => clearInterval(timer)
+    return () => { active = false; clearInterval(timer) }
   }, [finished, refetch, skip])
 
   // Al terminar, el trabajo en caché debe traer el reporte final.
@@ -420,6 +440,8 @@ export const useProductImportProgress = (jobId?: string | null, { enabled = true
     progress,
     job,
     finished,
+    /** El servidor no responde: el avance mostrado es el último conocido. Se quita solo al volver la conexión. */
+    disconnected,
     percent: progress && progress.totalRows > 0 ? Math.min(100, Math.round((progress.processedRows / progress.totalRows) * 100)) : 0,
     refetch
   }

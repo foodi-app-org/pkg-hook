@@ -7,9 +7,18 @@ import { useLogout } from '../useLogout'
 
 import { GET_ONE_STORE, GET_ONE_STORE_BY_ID } from './queries'
 
-import type { IStore } from 'typesdefs/dist/hooks/hooks/useStore/types'
+import type { IStore as BaseStore } from 'typesdefs/dist/hooks/hooks/useStore/types'
 
-type UseStoreCallback = () => void
+/** `IStore` publicado más los campos que `GET_ONE_STORE` pide y el tipo aún no declara. */
+export type StoreRecord = BaseStore & {
+  storeName?: string | null
+  Image?: string | null
+  banner?: string | null
+  scheduleOpenAll?: boolean | null
+}
+type IStore = StoreRecord
+
+type UseStoreCallback = (store: StoreRecord) => void
 
 interface UseStoreOptions {
   isClient?: boolean
@@ -161,7 +170,7 @@ export const useStore = ({
     const previousStore = lastProcessedStoreRef.current
     if (!areStoreValuesEqual(previousStore, nextStore)) {
       lastProcessedStoreRef.current = nextStore
-      callbackRef.current()
+      callbackRef.current(nextStore)
     }
   }, [dataServer, shouldUseClientStore])
 

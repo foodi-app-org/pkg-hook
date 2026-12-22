@@ -9,7 +9,7 @@ import type { SendNotificationFn } from 'typesdefs';
 interface HandleRemoveCommentParams {
     name: string;
     pId: string,
-    value: string | null;
+    value?: string | null;
     values: ValuesState,
     dispatch: React.Dispatch<SalesReducerAction>
     sendNotification: SendNotificationFn,

@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from 'react'
 
 import { GET_ALL_EXTRA_PRODUCT, GET_ALL_PRODUCT_STORE, GET_ONE_PRODUCTS_FOOD } from '../useProductsFood/queriesStore'
 
-import { applyAvailability, notifyCatalogUnitsRemoved, type UnitAvailability } from './cache'
+import { applyAvailability, notifyCatalogUnitsRemoved, notifyCatalogUnitsUpdated, type UnitAvailability } from './cache'
+import { subscribeCatalogUnitsUpdated } from './catalog-broadcast'
 
-export { applyAvailability, notifyCatalogUnitsRemoved, onCatalogUnitsRemoved, type RemovedUnit, removeUnits, type UnitAvailability } from './cache'
+export { applyAvailability, notifyCatalogUnitsRemoved, notifyCatalogUnitsUpdated, onCatalogUnitsRemoved, onCatalogUnitsUpdated, type RemovedUnit, removeUnits, type UnitAvailability } from './cache'
+export { publishCatalogUnitsUpdated, subscribeCatalogUnitsUpdated, type UpdatedUnit } from './catalog-broadcast'
 
 export const INVENTORY_AVAILABILITY = gql`
   subscription inventoryAvailability($storeId: String!) {
@@ -14,7 +16,7 @@ export const INVENTORY_AVAILABILITY = gql`
       kind
       storeId
       version
-      units { unitType unitId onHand reserved available shortage managed }
+      units { unitType unitId onHand reserved available shortage managed blocked }
     }
   }
 `
@@ -41,7 +43,10 @@ export const isPermanentSocketError = (error: unknown): boolean =>
  * Realtime inventory availability of the store. Mount ONCE (e.g. in the layout):
  * a single socket subscription keeps every catalog card in the cache current.
  * - CHANGE: patches only the affected units (stale/duplicate versions ignored).
- * - UPDATED: catalog data other than stock changed (e.g. a cover image): refetches the active catalog queries.
+ * - UPDATED: catalog data other than stock changed (a cover image, a price): refetches the active catalog
+ *   queries and tells `onCatalogUnitsUpdated` listeners which units changed (the open sale reprices).
+ * - Another tab of this browser that edited the catalog (BroadcastChannel) is handled like UPDATED,
+ *   even with the socket down or skipped.
  * - REMOVED: drops the deleted units from the cache and tells `onCatalogUnitsRemoved` listeners.
  * - READY (every (re)connection): refreshes the active catalog query once.
  * - The stream reconnects with backoff when it ends (rotated credentials, restarts).
@@ -56,6 +61,14 @@ export const useInventoryAvailability = ({ storeId, skip = false }: { storeId?: 
   const seen = useRef<string[]>([])
   const floor = useRef(0)
   const [status, setStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'denied'>('idle')
+
+  // Otra pestaña de este navegador editó el catálogo: no depende del socket (caído, sin permiso o
+  // en reconexión). El caché del catálogo se relee y la venta abierta reprecia sus líneas.
+  useEffect(() => subscribeCatalogUnitsUpdated((units) => {
+    try { for (const fieldName of ['productFoodsAll', 'productFoodsOne']) client.cache.evict({ id: 'ROOT_QUERY', fieldName }); client.cache.gc() } catch { /* cache is not authoritative */ }
+    void client.refetchQueries({ include: [GET_ALL_PRODUCT_STORE, GET_ALL_EXTRA_PRODUCT, GET_ONE_PRODUCTS_FOOD] }).catch(() => undefined)
+    notifyCatalogUnitsUpdated(units)
+  }), [client])
 
   useEffect(() => {
     if (skip || !storeId) {
@@ -83,6 +96,7 @@ export const useInventoryAvailability = ({ storeId, skip = false }: { storeId?: 
         // Datos del catálogo distintos del stock (p. ej. la portada de un producto o de un
         // complemento): se refrescan las consultas activas del catálogo y del detalle del producto.
         void client.refetchQueries({ include: [GET_ALL_PRODUCT_STORE, GET_ALL_EXTRA_PRODUCT, GET_ONE_PRODUCTS_FOOD] })
+        notifyCatalogUnitsUpdated(event.units ?? [])
         return
       }
       if (event.kind === 'REMOVED') {

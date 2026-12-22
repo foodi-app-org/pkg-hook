@@ -1,4 +1,6 @@
+import { quantitySource } from './quantity-source.utils';
 import { recalculateCounter } from './recalculateCounter.utils';
+import { saleLimit } from './sellable-stock.utils';
 
 import type { SendNotificationFn } from 'typesdefs';
 
@@ -20,27 +22,23 @@ export const incrementProductQuantity = ({
   state,
   productId,
   productsFood = [],
+  ownReservation = {},
   sendNotification = () => {}
 }: {
   state: any;
   productId: string | number;
   productsFood: any[];
+  /** Units set aside by the resumed order, by pId. */
+  ownReservation?: Readonly<Record<string, number>>;
   sendNotification?: SendNotificationFn;
 }) => {
-  const sourceProduct = productsFood.find(
-    (product) => {return product.pId === productId}
-  )
-
-  if (!sourceProduct) return state
-
   const PRODUCT = state.PRODUCT.map((item: any) => {
     if (item.pId !== productId) return item
 
-    const {
-      stock = 0,
-      manageStock,
-      ProPrice: unitPrice = 0
-    } = sourceProduct
+    const source = quantitySource(item, productsFood, ownReservation)
+    const unitPrice = Number(source.ProPrice)
+    if (!Number.isFinite(unitPrice)) return item
+    const stock = saleLimit(source)
 
     const isFree = Boolean(item.free)
     const newQuantity = item.ProQuantity + 1
@@ -56,7 +54,7 @@ export const incrementProductQuantity = ({
     }
 
     // Stock exceeded
-    if (manageStock && newQuantity > stock) {
+    if (newQuantity > stock) {
       sendNotification({
         title: 'Stock insuficiente',
         backgroundColor: 'warning',

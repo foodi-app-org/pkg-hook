@@ -86,14 +86,14 @@ export const CREATE_THIRD_PARTY = gql`
 `
 
 export const UPDATE_THIRD_PARTY = gql`
-  mutation updateThirdParty($id: ID!, $input: ThirdPartyInput!) {
-    updateThirdParty(id: $id, input: $input) { success message code thirdParty { ${THIRD_PARTY_FIELDS} } }
+  mutation updateThirdParty($id: ID!, $input: ThirdPartyInput!, $expectedUpdatedAt: String) {
+    updateThirdParty(id: $id, input: $input, expectedUpdatedAt: $expectedUpdatedAt) { success message code thirdParty { ${THIRD_PARTY_FIELDS} } }
   }
 `
 
 export const ARCHIVE_THIRD_PARTY = gql`
-  mutation archiveThirdParty($id: ID!) {
-    archiveThirdParty(id: $id) { success message code thirdParty { id status } }
+  mutation archiveThirdParty($id: ID!, $confirmPending: Boolean) {
+    archiveThirdParty(id: $id, confirmPending: $confirmPending) { success message code thirdParty { id status } }
   }
 `
 
@@ -104,8 +104,8 @@ export const RESTORE_THIRD_PARTY = gql`
 `
 
 export const SCHEDULE_THIRD_PARTY_TAX_PROFILE = gql`
-  mutation scheduleThirdPartyTaxProfile($thirdPartyId: ID!, $input: ThirdPartyTaxProfileInput!) {
-    scheduleThirdPartyTaxProfile(thirdPartyId: $thirdPartyId, input: $input) { success message code profiles { ${PROFILE_FIELDS} } }
+  mutation scheduleThirdPartyTaxProfile($thirdPartyId: ID!, $input: ThirdPartyTaxProfileInput!, $correctsVersionId: ID) {
+    scheduleThirdPartyTaxProfile(thirdPartyId: $thirdPartyId, input: $input, correctsVersionId: $correctsVersionId) { success message code profiles { ${PROFILE_FIELDS} } }
   }
 `
 

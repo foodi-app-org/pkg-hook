@@ -50,6 +50,17 @@ const browserDownload = async (response: Response, fileName: string): Promise<bo
 }
 
 /**
+ * Name shown to the merchant and used for the saved file: the backend stores
+ * `<epoch ms>_<8 hex of the job id>_<name>` to keep files unique; that prefix
+ * is technical and is dropped. Other names are returned unchanged.
+ *
+ * @param fileName - Stored file name, possibly with the technical prefix.
+ * @returns The name without the prefix.
+ */
+export const displayReportFileName = (fileName: string): string =>
+  fileName.replace(/^\d{10,}_[0-9a-f]{8}_(?=.)/i, '')
+
+/**
  * Downloads a generated report file to the user's machine.
  *
  * Resolution order:

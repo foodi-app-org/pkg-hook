@@ -1,7 +1,7 @@
 import {gql} from '@apollo/client'
 const register=gql`fragment CashRegisterFields on CashRegisterView { id code name currency deviceId defaultFloatMinor minimumFloatMinor closingToleranceMinor blindCountRequired active revision policyVersion }`
 const session=gql`fragment CashSessionFields on CashSessionView { id registerId status currency openedAt businessDate openedBy openingMinor openingSource previousSessionId openingVarianceMinor version movementSequence blindCountRequired roundingUnitMinor roundingRule closingCountId expectedAtCountMinor countAtCloseMinor varianceMinor retainedMinor transferredMinor expectedBalanceMinor closedAt closedBy approvedBy closingDestination reason }`
-const movement=gql`fragment CashMovementFields on CashMovementView { id sessionId sequence type direction amountMinor reference reason createdAt actorId paymentId originalMovementId accountingConcept }`
+const movement=gql`fragment CashMovementFields on CashMovementView { id sessionId sequence type direction amountMinor reference reason createdAt actorId paymentId originalMovementId accountingConcept sourceDocument }`
 const count=gql`fragment CashCountFields on CashCountView { id sessionId phase attemptNumber countedMinor expectedMinor varianceMinor asOfSequence countedAt countedBy }`
 export const CASH_CONTEXT=gql`query CashManagementContext { cashManagementContext { allowSelfApproval isSuperAdmin storeId enabled canRead canManage canOpen canCollect canMove canClose canApprove canAudit actorId } }`
 export const CASH_REGISTERS=gql`query CashRegisters { getCashRegisters { ...CashRegisterFields availability } } ${register}`

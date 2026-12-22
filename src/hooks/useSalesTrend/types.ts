@@ -191,7 +191,12 @@ export interface DashboardProfitabilityRow {
   profitSharePct: number | null
   unknownCostUnits: number
   belowCost: boolean
+  /** Verdict of the server's single profitability engine (same as the product diagnosis). */
+  verdict: ProfitVerdict
 }
+
+/** PROFITABLE | LOW_MARGIN (below the store target) | BREAK_EVEN | LOSS | UNKNOWN (missing price, tax or cost). */
+export type ProfitVerdict = 'PROFITABLE' | 'LOW_MARGIN' | 'BREAK_EVEN' | 'LOSS' | 'UNKNOWN'
 
 export interface DashboardProfitability {
   rows: DashboardProfitabilityRow[]

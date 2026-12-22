@@ -25,6 +25,7 @@ export const useScrollColor = () => {
   }
   useEffect(() => {
     window.addEventListener('scroll', changeNav)
+    return () => { window.removeEventListener('scroll', changeNav) }
   }, [])
   return {
     scrollNav
