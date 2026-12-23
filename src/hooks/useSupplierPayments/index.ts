@@ -27,6 +27,22 @@ const GET_SUPPLIER_PAYMENT_LEDGER = gql`
     journalEntries(sourceId: $sourceId, limit: 10) { id number sourceType accountingDate description status totalDebit totalCredit lines { lineNo accountCode accountName debit credit memo } }
   }
 `
+const GET_SETTLEMENT_QUOTE = gql`
+  query supplierSettlementQuote($thirdPartyId: ID!, $sessionId: ID!, $amount: String!) {
+    supplierSettlementQuote(thirdPartyId: $thirdPartyId, sessionId: $sessionId, amount: $amount) {
+      success message code
+      quote { amount debt cashUnit representable difference options { kind available blockedReason cash bank applied pending advance } }
+    }
+  }
+`
+const GET_PAYMENT_SETTLEMENT = gql`
+  query supplierPaymentSettlement($paymentId: ID!) {
+    supplierPaymentSettlement(paymentId: $paymentId) {
+      success message code
+      settlement { resolution debt cash bank applied pending advance advanceReason createdBy createdAt payments { id number method amount status reference sessionId } }
+    }
+  }
+`
 const PAY_SUPPLIER = gql`
   mutation paySupplier($idempotencyKey: String!, $input: SupplierPaymentInput!) { paySupplier(idempotencyKey: $idempotencyKey, input: $input) { success message code payment { ${PAYMENT_FIELDS} } } }
 `
@@ -120,11 +136,56 @@ export interface SupplierPaymentLedgerEntry {
 
 export interface SupplierPaymentInput {
   thirdPartyId: string
-  method: 'CASH' | 'BANK'
+  /** MIXED: `cashAmount` sale de la caja y el resto por banco, en una sola operación. */
+  method: 'CASH' | 'BANK' | 'MIXED'
   amount: string
+  cashAmount?: string | null
   sessionId?: string | null
   reference?: string | null
+  /** MIXED: soporte de la transferencia. */
+  bankReference?: string | null
   applications?: Array<{ invoiceId: string, amount: string }> | null
+  /** Obligatorio si el valor supera lo aplicado: reconoce el anticipo por su valor exacto y con motivo. */
+  advance?: { amount: string, reason: string } | null
+}
+
+export type SupplierSettlementOptionKind = 'EXACT' | 'MIXED' | 'TRANSFER' | 'ROUND_DOWN' | 'ROUND_UP' | 'ADJUSTMENT'
+
+export interface SupplierSettlementOption {
+  kind: SupplierSettlementOptionKind
+  available: boolean
+  blockedReason: string | null
+  cash: string
+  bank: string
+  applied: string
+  pending: string
+  advance: string
+}
+
+export interface SupplierSettlementQuote {
+  amount: string
+  /** Saldo de las facturas abiertas del proveedor. */
+  debt: string
+  cashUnit: string
+  representable: boolean
+  /** Parte del valor que no se puede entregar en efectivo. */
+  difference: string
+  options: SupplierSettlementOption[]
+}
+
+/** Cómo se liquidó un pago al registrarlo; no cambia después. */
+export interface SupplierPaymentSettlement {
+  resolution: 'EXACT' | 'PARTIAL' | 'MIXED' | 'ADVANCE'
+  debt: string
+  cash: string
+  bank: string
+  applied: string
+  pending: string
+  advance: string
+  advanceReason: string | null
+  createdBy: string
+  createdAt: string
+  payments: Array<Pick<SupplierPayment, 'id' | 'number' | 'method' | 'amount' | 'status' | 'reference' | 'sessionId'>>
 }
 
 /**
@@ -201,6 +262,40 @@ export const useSupplierPaymentLedger = (paymentId: string | null, { skip = fals
   return { entries: (data?.journalEntries ?? EMPTY_LIST) as SupplierPaymentLedgerEntry[], loading, errorMessage: error?.message ?? unresolved, refetch }
 }
 
+/**
+ * Opciones para pagar un valor en efectivo desde una caja. Siempre va al servidor: la deuda y el efectivo cambian.
+ * La respuesta de otro valor, proveedor o caja no se expone (`quote` es null hasta que llega la vigente).
+ * @param input proveedor, caja y valor; null no consulta.
+ * @returns opciones, carga, error y `refetch`.
+ */
+export const useSupplierSettlementQuote = (input: { thirdPartyId: string, sessionId: string, amount: string } | null) => {
+  const { data, loading, error, refetch } = useQuery(GET_SETTLEMENT_QUOTE, {
+    variables: input ?? undefined, skip: input === null, fetchPolicy: 'network-only', notifyOnNetworkStatusChange: true
+  })
+  const payload = loading || input === null ? null : data?.supplierSettlementQuote
+  return {
+    quote: (payload?.quote ?? null) as SupplierSettlementQuote | null,
+    loading,
+    errorMessage: input === null ? null : error?.message ?? (payload && !payload.success ? String(payload.message ?? 'No se pudieron calcular las opciones de pago') : null),
+    refetch
+  }
+}
+
+/**
+ * Rastro de cómo se liquidó un pago. `settlement` null sin error = pago anterior a este registro.
+ * @param paymentId pago a consultar; null no consulta.
+ * @returns liquidación, carga y error.
+ */
+export const useSupplierPaymentSettlement = (paymentId: string | null) => {
+  const { data, loading, error } = useQuery(GET_PAYMENT_SETTLEMENT, { variables: { paymentId }, skip: !paymentId, fetchPolicy: 'cache-and-network' })
+  const payload = data?.supplierPaymentSettlement
+  return {
+    settlement: (payload?.settlement ?? null) as SupplierPaymentSettlement | null,
+    loading,
+    errorMessage: error?.message ?? (payload && !payload.success ? String(payload.message ?? 'No se pudo consultar la liquidación') : null)
+  }
+}
+
 /** `cashReturned`: false si la caja ya había revertido ese efectivo y no volvió a entrar. */
 type PaymentResult = PurchaseResult & { payment: SupplierPayment | null, cashReturned?: boolean | null }
 
@@ -232,7 +327,9 @@ export const useSupplierPaymentMutations = () => {
   return {
     paySupplier: async (idempotencyKey: string, input: SupplierPaymentInput) => settlePayment(await pay({ variables: { idempotencyKey, input: {
       thirdPartyId: input.thirdPartyId, method: input.method, amount: input.amount, sessionId: input.sessionId ?? null, reference: input.reference ?? null,
-      applications: (input.applications ?? []).map(item => ({ invoiceId: item.invoiceId, amount: item.amount }))
+      applications: (input.applications ?? []).map(item => ({ invoiceId: item.invoiceId, amount: item.amount })),
+      ...(input.method === 'MIXED' ? { cashAmount: input.cashAmount, bankReference: input.bankReference ?? null } : {}),
+      ...(input.advance ? { advance: { amount: input.advance.amount, reason: input.advance.reason } } : {})
     } } }), 'paySupplier'),
     applySupplierAdvance: async (paymentId: string, applications: Array<{ invoiceId: string, amount: string }>, idempotencyKey?: string) =>
       settlePayment(await apply({ variables: { paymentId, applications, idempotencyKey } }), 'applySupplierAdvance'),

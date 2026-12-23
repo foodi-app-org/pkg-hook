@@ -8,6 +8,66 @@ import { useCallback, useEffect, useRef, useState } from 'react'
  */
 const SCAN_SOUND_PREF_KEY = 'pos:scan-sound-enabled'
 
+/** Frecuencia del pitido de lectura (Hz): la zona donde el oído y los altavoces pequeños rinden más. */
+export const SCANNER_BEEP_HZ = 2800
+
+export interface ScanTone { freq: number; start: number; duration: number; gain?: number; type?: OscillatorType }
+
+/** Lectura correcta: una nota aguda de onda cuadrada (timbre de zumbador), a ganancia máxima. */
+export const SCANNER_BEEP: ScanTone[] = [{ freq: SCANNER_BEEP_HZ, start: 0, duration: 0.16, gain: 1, type: 'square' }]
+
+/** Lectura fallida: dos zumbidos graves, inconfundibles con el pitido de acierto. */
+export const SCAN_ERROR_BUZZ: ScanTone[] = [
+  { freq: 220, start: 0, duration: 0.14, gain: 0.7, type: 'square' },
+  { freq: 220, start: 0.2, duration: 0.2, gain: 0.7, type: 'square' }
+]
+
+/**
+ * Programa una secuencia de tonos en un AudioContext. Un limitador a la salida permite
+ * ganancias altas sin recortar; el volumen final lo fija el dispositivo.
+ *
+ * @param ctx - Contexto de audio ya creado.
+ * @param tones - Tonos a reproducir.
+ * @returns Nada.
+ */
+export const scheduleTones = (ctx: AudioContext, tones: ScanTone[]): void => {
+  let output: AudioNode = ctx.destination
+  try {
+    const limiter = ctx.createDynamicsCompressor()
+    limiter.threshold.setValueAtTime(-3, ctx.currentTime)
+    limiter.knee.setValueAtTime(0, ctx.currentTime)
+    limiter.ratio.setValueAtTime(20, ctx.currentTime)
+    limiter.attack.setValueAtTime(0.001, ctx.currentTime)
+    limiter.release.setValueAtTime(0.05, ctx.currentTime)
+    limiter.connect(ctx.destination)
+    output = limiter
+  } catch {
+    output = ctx.destination
+  }
+
+  const now = ctx.currentTime
+  for (const tone of tones) {
+    try {
+      const oscillator = ctx.createOscillator()
+      const gainNode = ctx.createGain()
+      oscillator.type = tone.type ?? 'sine'
+      oscillator.frequency.setValueAtTime(tone.freq, now + tone.start)
+
+      const peak = tone.gain ?? 0.08
+      gainNode.gain.setValueAtTime(0.0001, now + tone.start)
+      gainNode.gain.exponentialRampToValueAtTime(peak, now + tone.start + 0.004)
+      gainNode.gain.exponentialRampToValueAtTime(0.0001, now + tone.start + tone.duration)
+
+      oscillator.connect(gainNode)
+      gainNode.connect(output)
+      oscillator.start(now + tone.start)
+      oscillator.stop(now + tone.start + tone.duration + 0.02)
+    } catch {
+      // ignore un tono que falle; no debe romper el flujo de venta
+    }
+  }
+}
+
 type AudioContextConstructor = typeof AudioContext
 
 const getAudioContextCtor = (): AudioContextConstructor | null => {
@@ -31,9 +91,9 @@ export interface UseScanFeedback {
   setSoundEnabled: (enabled: boolean) => void
   /** Alterna el sonido. */
   toggleSound: () => void
-  /** Beep breve y agradable de éxito (dos tonos ascendentes). */
+  /** Pitido de lector de caja: agudo, seco y a volumen alto. */
   playSuccess: () => void
-  /** Beep de error (tono grave corto). */
+  /** Doble zumbido grave: lectura inválida o producto no encontrado. */
   playError: () => void
   /** Vibración opcional (si el dispositivo la soporta). No falla si no existe. */
   vibrate: (pattern?: number | number[]) => void
@@ -120,13 +180,31 @@ export const useScanFeedback = (
     }
   }, [])
 
+  // Los navegadores móviles solo dejan sonar tras un gesto: el primer toque o tecla prepara el
+  // audio, así el pitido suena aunque la lectura llegue después sin interacción.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const unlock = (): void => {
+      const ctx = getContext()
+      if (ctx?.state === 'suspended') {
+        void ctx.resume().catch(() => { })
+      }
+    }
+    window.addEventListener('pointerdown', unlock, { passive: true })
+    window.addEventListener('keydown', unlock)
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', unlock)
+    }
+  }, [getContext])
+
   /**
    * Reproduce una secuencia de tonos. Cada tono: { freq, start, duration }.
    * Encadena osciladores con una envolvente de ganancia corta para que el
    * sonido sea nítido y no "clipee".
    */
   const playTones = useCallback(
-    (tones: Array<{ freq: number; start: number; duration: number; gain?: number }>) => {
+    (tones: ScanTone[]) => {
       if (!soundEnabled) return
       const ctx = getContext()
       if (!ctx) return
@@ -136,45 +214,20 @@ export const useScanFeedback = (
         void ctx.resume().catch(() => { })
       }
 
-      const now = ctx.currentTime
-      for (const tone of tones) {
-        try {
-          const oscillator = ctx.createOscillator()
-          const gainNode = ctx.createGain()
-          oscillator.type = 'sine'
-          oscillator.frequency.setValueAtTime(tone.freq, now + tone.start)
-
-          const peak = tone.gain ?? 0.08
-          gainNode.gain.setValueAtTime(0.0001, now + tone.start)
-          gainNode.gain.exponentialRampToValueAtTime(peak, now + tone.start + 0.01)
-          gainNode.gain.exponentialRampToValueAtTime(
-            0.0001,
-            now + tone.start + tone.duration
-          )
-
-          oscillator.connect(gainNode)
-          gainNode.connect(ctx.destination)
-          oscillator.start(now + tone.start)
-          oscillator.stop(now + tone.start + tone.duration + 0.02)
-        } catch {
-          // ignore un tono que falle; no debe romper el flujo de venta
-        }
-      }
+      scheduleTones(ctx, tones)
     },
     [soundEnabled, getContext]
   )
 
   const playSuccess = useCallback(() => {
-    // Dos tonos ascendentes, cortos: confirmación agradable.
-    playTones([
-      { freq: 880, start: 0, duration: 0.08 },
-      { freq: 1320, start: 0.09, duration: 0.1 }
-    ])
+    // Pitido de lector de tienda: una sola nota aguda de onda cuadrada (timbre de zumbador
+    // piezoeléctrico), ataque inmediato y ganancia máxima. El volumen final lo fija el dispositivo.
+    playTones(SCANNER_BEEP)
   }, [playTones])
 
   const playError = useCallback(() => {
-    // Tono grave corto: lectura inválida / no encontrado.
-    playTones([{ freq: 220, start: 0, duration: 0.18, gain: 0.07 }])
+    // Dos zumbidos graves: inconfundible con el pitido de lectura correcta.
+    playTones(SCAN_ERROR_BUZZ)
   }, [playTones])
 
   const vibrate = useCallback((pattern: number | number[] = 40) => {

@@ -6,7 +6,9 @@ jest.mock('@apollo/client', () => ({
   useQuery: jest.fn()
 }))
 
-import { useSupplierPaymentMutations } from './index'
+import { useQuery } from '@apollo/client'
+
+import { useSupplierPaymentMutations, useSupplierSettlementQuote } from './index'
 
 const input = { thirdPartyId: 's1', method: 'BANK' as const, amount: '100.00', sessionId: null, reference: null, applications: [] }
 
@@ -49,5 +51,38 @@ describe('useSupplierPaymentMutations: anulación', () => {
       { id: 'p1', reason: 'x', returnSessionId: 'c2', advanceBatch: null },
       { id: 'p1', reason: 'x', returnSessionId: null, advanceBatch: 'b1' }
     ])
+  })
+})
+
+describe('useSupplierPaymentMutations: liquidación', () => {
+  beforeEach(() => { mockMutate.mockReset().mockResolvedValue({ data: { paySupplier: { success: true } } }) })
+  const sent = () => mockMutate.mock.calls[0][0].variables.input
+
+  it('un pago simple no envía campos nuevos: sigue sirviendo con un servidor anterior', async () => {
+    await useSupplierPaymentMutations().paySupplier('k1', input)
+    expect(Object.keys(sent()).sort()).toEqual(['amount', 'applications', 'method', 'reference', 'sessionId', 'thirdPartyId'])
+  })
+
+  it('mixto y anticipo reconocido viajan completos', async () => {
+    await useSupplierPaymentMutations().paySupplier('k1', { ...input, method: 'MIXED', cashAmount: '90.00', bankReference: 'TRF', sessionId: 'c1' })
+    expect(sent()).toMatchObject({ method: 'MIXED', cashAmount: '90.00', bankReference: 'TRF', sessionId: 'c1' })
+    mockMutate.mockClear()
+    await useSupplierPaymentMutations().paySupplier('k2', { ...input, advance: { amount: '1.00', reason: 'Sin cambio' } })
+    expect(sent().advance).toEqual({ amount: '1.00', reason: 'Sin cambio' })
+  })
+})
+
+describe('useSupplierSettlementQuote', () => {
+  const ask = { thirdPartyId: 's1', sessionId: 'c1', amount: '104760.00' }
+  it('mientras carga no expone la respuesta de otro valor', () => {
+    (useQuery as jest.Mock).mockReturnValue({ data: { supplierSettlementQuote: { success: true, quote: { amount: '1.00' } } }, loading: true })
+    expect(useSupplierSettlementQuote(ask)).toMatchObject({ quote: null, loading: true, errorMessage: null })
+  })
+  it('sin datos que consultar no pregunta; un rechazo llega como mensaje', () => {
+    (useQuery as jest.Mock).mockReturnValue({ loading: false })
+    expect(useSupplierSettlementQuote(null)).toMatchObject({ quote: null, errorMessage: null })
+    expect((useQuery as jest.Mock).mock.calls.at(-1)?.[1]).toMatchObject({ skip: true });
+    (useQuery as jest.Mock).mockReturnValue({ data: { supplierSettlementQuote: { success: false, message: 'Caja cerrada', quote: null } }, loading: false })
+    expect(useSupplierSettlementQuote(ask)).toMatchObject({ quote: null, errorMessage: 'Caja cerrada' })
   })
 })

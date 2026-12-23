@@ -17,6 +17,14 @@ export interface EmployeeInvitation {
   createdAt: string | null
 }
 
+export interface EmployeeInvitationQuota {
+  limit: number
+  used: number
+  remaining: number
+  /** ISO date when the next send becomes possible; null while there are sends left. */
+  nextAvailableAt: string | null
+}
+
 export interface EmployeeMember {
   eId: string
   name: string | null
@@ -29,6 +37,8 @@ export interface EmployeeMember {
   acceptedAt: string | null
   createdAt: string | null
   lastInvitation: EmployeeInvitation | null
+  /** Sends to this person inside the last hour. Absent on servers that predate the field. */
+  invitationQuota?: EmployeeInvitationQuota | null
   /** Active retry locks (password attempts / WhatsApp recovery codes). Google is never locked. */
   accessLocks: EmployeeAccessLock[]
 }
@@ -64,6 +74,7 @@ export const GET_EMPLOYEE_MEMBERS = gql`
         eId name email phone status isOwner isSelf acceptedAt createdAt
         role { idRole name }
         lastInvitation { ${INVITATION_FIELDS} }
+        invitationQuota { limit used remaining nextAvailableAt }
         accessLocks { reason retryAt }
       }
       pagination { totalRecords totalPages currentPage }
