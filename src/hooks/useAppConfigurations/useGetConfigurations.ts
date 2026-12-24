@@ -1,8 +1,10 @@
 import { useQuery, type WatchQueryFetchPolicy } from '@apollo/client'
+import { useEffect } from 'react'
 
 import {
   GET_CONFIGURATIONS
 } from './graphql/queries'
+import { subscribeConfigurationChanged } from './helper/configuration-broadcast'
 import {
   ConfigurationScope
 } from './types/configuration.types'
@@ -48,6 +50,16 @@ export const useGetConfigurations = ({
     fetchPolicy,
     nextFetchPolicy: 'cache-first'
   })
+
+  // Otra pestaña guardó o restableció un ajuste de este grupo: se relee del servidor para que
+  // la pantalla abierta (p. ej. la caja) lo aplique sin recargar.
+  useEffect(() => {
+    if (skip) return undefined
+    return subscribeConfigurationChanged(change => {
+      if (change.scope !== scope || (componentName !== undefined && change.componentName !== componentName)) return
+      void refetch().catch(() => undefined)
+    })
+  }, [skip, scope, componentName, refetch])
 
   return {
     configurations: data?.getConfigurations ?? [],

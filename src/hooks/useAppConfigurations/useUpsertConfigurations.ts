@@ -1,3 +1,4 @@
+import { publishConfigurationChanged } from './helper/configuration-broadcast'
 import { useMutation } from '@apollo/client'
 import { useCallback } from 'react'
 
@@ -29,6 +30,12 @@ export const useUpsertConfigurations = () => {
         response.data?.forEach((configuration: any) => {
           writeConfigurationCache(cache, configuration)
         })
+        // Un aviso por grupo de ajustes: las demás pestañas lo releen sin recargar.
+        const groups = new Map<string, { scope: string, componentName: string }>()
+        response.data?.forEach((configuration: any) => {
+          groups.set(`${configuration?.scope}|${configuration?.componentName}`, configuration)
+        })
+        groups.forEach(group => { publishConfigurationChanged(group) })
       }
     }
   )

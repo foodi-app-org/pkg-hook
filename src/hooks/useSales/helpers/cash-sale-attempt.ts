@@ -3,7 +3,7 @@ import { formatMinor, minor, moneyNumber } from 'exact-cart-totals'
 export type PaymentAttempt = {
   reference: string; storeId: string; actorId: string; sessionId: string; payId: string
   kind: string; amountMinor: string; tenderedMinor: string | null; changeMinor: string | null; pendingOrderId?: string | null
-  /** Efectivo físico cobrado si el cajero aceptó redondear (≤ amountMinor). Ausente = sin redondeo. */
+  /** Efectivo físico cobrado si el cajero aceptó redondear: menor (a favor del cliente) o mayor (a favor del comercio) que amountMinor. Ausente = sin redondeo. */
   settlementMinor?: string | null
   /** PAY-5: referencia de autorización del datáfono o de la transferencia (opcional; solo si el cajero la escribe). */
   authorizationReference?: string | null
@@ -28,7 +28,8 @@ export function buildPaymentAttempt(input: {
   moneyNumber(total)
   const cash = kind === 'CASH'
   const payable = cash && present(input.payable) ? minor(input.payable) : total
-  if (payable > total || payable < ZERO) throw new Error('El redondeo de efectivo solo puede ser hacia abajo')
+  if (payable < ZERO || (payable === ZERO && total !== ZERO)) throw new Error('El redondeo de efectivo no puede dejar el cobro en cero')
+  moneyNumber(payable)
   if (!cash && present(input.payable) && minor(input.payable) !== total) throw new Error('Solo el efectivo admite redondeo')
   const received = cash ? minor(total === ZERO && (input.received === null || input.received === undefined) ? 0 : input.received) : null
   const change = cash ? minor(input.change) : null
@@ -45,8 +46,9 @@ export function paymentVariables(attempt: PaymentAttempt) {
     cashTendered: attempt.tenderedMinor === null ? null : formatMinor(BigInt(attempt.tenderedMinor)),
     expectedChange: attempt.changeMinor === null ? null : formatMinor(BigInt(attempt.changeMinor)),
     idempotencyKey: `payment:${attempt.reference}`, confirmed: true,
-    // Consentimiento del cajero: el backend aplica la regla DOWN solo a este pago.
-    ...(present(attempt.settlementMinor) && attempt.settlementMinor !== attempt.amountMinor ? { cashRoundDown: true } : {}),
+    // Consentimiento del cajero: el backend aplica el sentido (DOWN/UP) solo a este pago.
+    ...(present(attempt.settlementMinor) && attempt.settlementMinor !== attempt.amountMinor
+      ? { cashRounding: BigInt(attempt.settlementMinor) > BigInt(attempt.amountMinor) ? 'UP' : 'DOWN' } : {}),
     ...(present(attempt.authorizationReference) ? { authorizationReference: attempt.authorizationReference } : {})
   }}
 }
@@ -59,7 +61,7 @@ export function readMarker(raw: string | null, storeId: string): PendingMarker |
   const validMinor=(v:unknown)=>typeof v==='string'&&/^\d{1,16}$/.test(v)
   // Formato antes de convertir: un importe corrupto debe fallar con este mensaje, no con un SyntaxError.
   if (!validMinor(m.amountMinor)) throw new Error('Importes pendientes no verificables')
-  if (present(m.settlementMinor) && (m.kind !== 'CASH' || !validMinor(m.settlementMinor) || BigInt(m.settlementMinor) > BigInt(m.amountMinor))) throw new Error('Importes pendientes no verificables')
+  if (present(m.settlementMinor) && (m.kind !== 'CASH' || !validMinor(m.settlementMinor) || (BigInt(m.settlementMinor) === ZERO && BigInt(m.amountMinor) !== ZERO))) throw new Error('Importes pendientes no verificables')
   const physical = present(m.settlementMinor) ? m.settlementMinor : m.amountMinor
   if(!validMinor(m.amountMinor) || (m.kind==='CASH' ? !validMinor(m.tenderedMinor)||!validMinor(m.changeMinor)||BigInt(m.tenderedMinor!)-BigInt(m.changeMinor!)!==BigInt(physical) : m.tenderedMinor!==null||m.changeMinor!==null)) throw new Error('Importes pendientes no verificables')
   if (m.authorizationReference !== null && m.authorizationReference !== undefined && (typeof m.authorizationReference !== 'string' || m.authorizationReference.length > 100)) throw new Error('Referencia de autorización no verificable')

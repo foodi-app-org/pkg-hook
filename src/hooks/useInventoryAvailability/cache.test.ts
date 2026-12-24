@@ -221,3 +221,26 @@ describe('unidades apartadas en el evento en vivo', () => {
     expect(read([{ version: 1, reserved: 5, blocked: null }])).toMatchObject({ blockedStock: 1 })
   })
 })
+
+describe('unidades en pedidos de un producto sin control de inventario', () => {
+  const OPEN = gql`query Open { productFoodsOne { pId manageStock reservedStock openOrderUnits } }`
+  const read = (events: Array<{ version: number, openOrders?: number | null }>) => {
+    const cache = new InMemoryCache({ typePolicies: { ProductFood: { keyFields: ['pId'] } } })
+    cache.writeQuery({ query: OPEN, data: { productFoodsOne: { __typename: 'ProductFood', pId: 'p1', manageStock: false, reservedStock: 0, openOrderUnits: 2 } } })
+    const versions = new Map<string, number>()
+    for (const { version, ...values } of events) {
+      applyAvailability(cache, [{ unitType: 'PRODUCT', unitId: 'p1', onHand: 0, reserved: 0, available: 0, shortage: 0, managed: false, ...values }], version, versions)
+    }
+    return (cache.readQuery({ query: OPEN }) as { productFoodsOne: unknown }).productFoodsOne
+  }
+
+  it('sigue el evento aunque no haya reserva, también cuando vuelve a cero', () => {
+    expect(read([{ version: 1, openOrders: 3 }])).toMatchObject({ reservedStock: 0, openOrderUnits: 3 })
+    expect(read([{ version: 1, openOrders: 3 }, { version: 2, openOrders: 0 }])).toMatchObject({ openOrderUnits: 0 })
+  })
+
+  it('un servidor anterior no lo envía: conserva el valor leído', () => {
+    expect(read([{ version: 1 }])).toMatchObject({ openOrderUnits: 2 })
+    expect(read([{ version: 1, openOrders: null }])).toMatchObject({ openOrderUnits: 2 })
+  })
+})

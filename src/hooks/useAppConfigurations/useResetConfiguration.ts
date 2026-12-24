@@ -1,3 +1,4 @@
+import { publishConfigurationChanged } from './helper/configuration-broadcast'
 import { useMutation } from '@apollo/client'
 import { useCallback } from 'react'
 
@@ -58,6 +59,9 @@ export const useResetConfiguration = () => {
         })
 
         cache.gc()
+
+        // Las demás pestañas releen el ajuste restablecido sin recargar.
+        publishConfigurationChanged({ scope: String(identity.scope), componentName: String(identity.componentName) })
 
         // Apollo will refresh active watchers for this field.
         // Identical operation/variables are deduplicated.

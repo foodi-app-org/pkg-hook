@@ -9,8 +9,8 @@ describe('consentimiento de redondeo', () => {
 
   it('cambiar total o medio lo anula y volver al mismo valor no lo revive', () => {
     const card = reconcileRoundingConsent(accepted, 'venta-899|tarjeta')
-    expect(card).toEqual({ consent: '', signature: 'venta-899|tarjeta' })
-    expect(reconcileRoundingConsent(card, 'venta-899|efectivo')).toEqual({ consent: '', signature: 'venta-899|efectivo' })
+    expect(card).toEqual({ consent: '', signature: 'venta-899|tarjeta', direction: null })
+    expect(reconcileRoundingConsent(card, 'venta-899|efectivo')).toEqual({ consent: '', signature: 'venta-899|efectivo', direction: null })
   })
 
   it('solo aplica en efectivo, con oferta y con consentimiento', () => {

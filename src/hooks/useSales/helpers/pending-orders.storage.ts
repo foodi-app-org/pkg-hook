@@ -1,5 +1,6 @@
 import { Cookies } from '../../../cookies'
 import { getCurrentDomain } from '../../../utils'
+import { cookieSecure } from '../../../utils/posRuntime'
 
 import type { PendingOrder, PendingOrderStatus } from '../types/pending-orders.types'
 
@@ -138,8 +139,9 @@ export const writePendingOrders = (
     Cookies.set(storageKey, serialized, {
       domain,
       path: '/',
-      // Igual que el resto de cookies del paquete: Secure solo en producción.
-      secure: process.env.NODE_ENV === 'production',
+      // Según cómo se sirve la página, no según NODE_ENV: en http un `Secure` se descarta
+      // y las órdenes en espera no se guardaban en equipos de la red local.
+      secure: cookieSecure(),
       sameSite: 'lax'
     })
 

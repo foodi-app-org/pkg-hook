@@ -1,3 +1,4 @@
+import { keepPreviousPage } from './pageCache.helpers'
 import { isLoadingWithoutData, shouldPrefetchNextPage } from './pageCache.helpers'
 
 describe('isLoadingWithoutData', () => {
@@ -15,5 +16,21 @@ describe('shouldPrefetchNextPage', () => {
   it('no precarga sin paginación', () => {
     expect(shouldPrefetchNextPage({ ...base, page: undefined })).toBe(false)
     expect(shouldPrefetchNextPage({ ...base, totalPages: 0 })).toBe(false)
+  })
+})
+
+describe('keepPreviousPage', () => {
+  const page = (size: number) => ({ productFoodsAll: { data: Array.from({ length: size }, () => ({})) } })
+  const previous = page(2)
+
+  it('conserva la página anterior solo mientras la nueva está pendiente', () => {
+    expect(keepPreviousPage(true, undefined, previous)).toBe(previous)
+    expect(keepPreviousPage(false, undefined, previous)).toBeUndefined()
+    const next = page(0)
+    expect(keepPreviousPage(true, next, previous)).toBe(next)
+  })
+
+  it('una anterior vacía no se conserva: no anticipa «sin resultados»', () => {
+    expect(keepPreviousPage(true, undefined, page(0))).toBeUndefined()
   })
 })

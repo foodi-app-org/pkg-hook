@@ -1,5 +1,10 @@
 /** Runtime config published by the desktop app (`window.__POS_RUNTIME__`). */
-export type PosRuntime = { backendUrl?: string | null, lanEnabled?: boolean | null }
+export type PosRuntime = {
+  backendUrl?: string | null
+  lanEnabled?: boolean | null
+  /** false: this host is also served over plain http, so cookies must stay writable from it. */
+  cookieSecure?: boolean
+}
 
 /**
  * Current runtime config, if any.
@@ -23,3 +28,19 @@ export const runtimeBackendBase = (fallback?: string | null, runtime: PosRuntime
   const raw = desktop ? runtime?.backendUrl : (runtime?.backendUrl || fallback)
   return String(raw ?? '').trim().replace(/\/+$/, '')
 }
+
+/**
+ * Whether a cookie written by the page must carry `Secure`.
+ *
+ * Follows how the page is actually served, never NODE_ENV: a `Secure` cookie is dropped on
+ * http:// (closed POS on a LAN address). A host served over BOTH schemes (the LAN gateway and
+ * its https port for the camera) publishes `cookieSecure: false`: a `Secure` cookie written
+ * over https could never be read, replaced or removed from the http address afterwards.
+ * @param {PosRuntime | undefined} runtime - Runtime config (defaults to the page's).
+ * @param {string | undefined} protocol - `location.protocol` (defaults to the page's).
+ * @returns {boolean} true only on https pages whose host is not also served over http.
+ */
+export const cookieSecure = (
+  runtime: PosRuntime | undefined = posRuntime(),
+  protocol: string | undefined = typeof window === 'undefined' ? undefined : window.location.protocol
+): boolean => runtime?.cookieSecure === false ? false : protocol === 'https:'

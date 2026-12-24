@@ -9,7 +9,7 @@ import { onCatalogUnitsRemoved, onCatalogUnitsUpdated, onUnitsAvailability } fro
 import { planCatalogRemoval } from './helpers/catalog-removal.utils'
 import { cartAffectedByCatalogUpdate } from './helpers/catalog-update.utils'
 import { useCashPOS, SALE_PAYMENT_EVIDENCE, useCashSessionPaymentPolicy } from '../useCashManagement'
-import { cashRoundingOffer, verifyPhysicalCheckout } from '../useCashManagement/checkout'
+import { cashRoundingChoice, cashRoundingDirectionOf, cashRoundingOffer, verifyPhysicalCheckout, type CashRoundingDirection } from '../useCashManagement/checkout'
 import { REGISTER_SALE_WITH_CASH } from './cash-sale.mutation'
 import { createPendingOrderKey, linkAfterRejection, NEW_ORDER_VERSION, pendingIssueBlock, pendingIssueOf, type PendingLink, pendingSaveBlock, readPendingLink, takeLegacyPendingLink } from './helpers/pending-link.utils'
 import { type FreshProduct, isPricingMismatch, PRICING_CHANGED_MESSAGE, pricingRefreshMessage, type StockFields, withFreshStock, withFreshTaxFields } from './helpers/pricing-mismatch.utils'
@@ -111,6 +111,9 @@ import { stripTypename } from '@apollo/client/utilities'
 export { SalesActionTypes } from './helpers/constants'
 export type { DiscountPolicy } from './helpers/discount-policy.utils'
 
+/** Importe con signo desde unidades menores (moneyNumber solo admite no negativos). */
+const signedMoneyNumber = (value: bigint): number => value < BigInt(0) ? -moneyNumber(-value) : moneyNumber(value)
+
 export const useSales = ({
   disabled = false,
   // router,
@@ -123,8 +126,9 @@ export const useSales = ({
   cashManagementEnabled = false,
   cashPollingEnabled = false,
   productsPageSize = 100,
-  discountPolicy
-}: UseSalesProps & { automaticCashChange?: boolean; deliveryCheckoutEnabled?: boolean; cashManagementEnabled?: boolean; cashPollingEnabled?: boolean; productsPageSize?: number; discountPolicy?: DiscountPolicy }) => {
+  discountPolicy,
+  cashRoundingDirection
+}: UseSalesProps & { /** StoreSettings.cashRoundingDirection: sentido que la caja propone al redondear efectivo (DOWN a favor del cliente, UP a favor del comercio). El cajero puede cambiarlo en cada venta. */ cashRoundingDirection?: CashRoundingDirection | null } & { automaticCashChange?: boolean; deliveryCheckoutEnabled?: boolean; cashManagementEnabled?: boolean; cashPollingEnabled?: boolean; productsPageSize?: number; discountPolicy?: DiscountPolicy }) => {
   const automaticCashChange = requestedAutomaticCashChange || deliveryCheckoutEnabled
   const keyToSaveData = String(process.env.NEXT_LOCAL_SALES_STORE)
   const savedSale = Cookies.get(keyToSaveData)
@@ -397,6 +401,7 @@ export const useSales = ({
   const [catalogProducts, {
     loading,
     loadingWithoutData,
+    updating: updatingProducts,
     fetchMore,
     pagination
   }] = useProductsFood({
@@ -1567,27 +1572,31 @@ export const useSales = ({
     hasItems: Boolean(data.PRODUCT?.length)
   }
   const plainCashCheckout = calculateCashCheckout(cashCheckoutArgs)
-  // Redondeo de efectivo: el cajero lo acepta explícitamente en cada venta y solo
-  // hacia abajo. El consentimiento queda atado a total, caja, medio y moneda mínima:
+  // Redondeo de efectivo: el cajero lo acepta explícitamente en cada venta y elige el sentido
+  // (hacia abajo a favor del cliente, hacia arriba a favor del comercio); se propone el configurado
+  // en el comercio. El consentimiento queda atado a total, caja, medio y moneda mínima:
   // si cualquiera cambia, deja de valer y vuelve el aviso.
+  const preferredRounding = cashRoundingDirectionOf(cashRoundingDirection)
   const roundingOffer = cashControl.enabled && plainCashCheckout.amountsValid && plainCashCheckout.hasItems
-    ? cashRoundingOffer(cashControl.session, configuredKind, plainCashCheckout.total) : null
+    ? cashRoundingOffer(cashControl.session, configuredKind, plainCashCheckout.total, preferredRounding) : null
   const roundingOfferKey = roundingOffer ? JSON.stringify([roundingOffer.totalMinor.toString(), roundingOffer.unitMinor.toString(), cashControl.session?.id, data.payId]) : ''
   // Cambiar el total, el medio o la caja anula el consentimiento: hay que aceptarlo otra vez.
   const roundingConsent = useCashRoundingConsent(roundingOfferKey, roundingSignature({
     total: plainCashCheckout.total, payId: data.payId, sessionId: cashControl.session?.id,
     pendingOrderId: activePendingOrderId, tableSessionId: values?.tableSessionId, lines: data.PRODUCT ?? []
-  }), () => isCashOperationLocked() || loadingSale || loadingRegisterSale)
+  }), () => isCashOperationLocked() || loadingSale || loadingRegisterSale, roundingOffer?.direction ?? preferredRounding)
+  // Sentido vigente: el que aceptó el cajero o, sin consentimiento, el propuesto.
+  const roundingChoice = roundingOffer ? cashRoundingChoice(roundingOffer, roundingConsent.direction) : null
   // Solo efectivo real: si el medio resuelto no es efectivo, el redondeo no aplica aunque haya consentimiento.
-  const roundDownActive = roundingApplies(roundingOffer !== null, paymentKind, roundingConsent.active)
-  const baseCashCheckout = roundDownActive
-    ? calculateCashCheckout({ ...cashCheckoutArgs, payableMinor: roundingOffer.payableMinor })
+  const roundingActive = roundingChoice !== null && roundingApplies(roundingOffer !== null, paymentKind, roundingConsent.active)
+  const baseCashCheckout = roundingActive
+    ? calculateCashCheckout({ ...cashCheckoutArgs, payableMinor: roundingChoice.payableMinor })
     : plainCashCheckout
   // Quote, receipt and checkout must agree in COP, not minor units.
   const quotedCheckoutIssue = baseCashCheckout.amountsValid && baseCashCheckout.hasItems
     ? verifyCheckoutAmounts(totalProductsPrice, deliveryCheckoutEnabled ? deliveryCheckout.posCharge : baseCashCheckout.delivery, baseCashCheckout, deliveryCheckoutEnabled && deliveryCheckout.ready ? deliveryCheckout.totals : null, tip) : ''
   const physicalIssue = cashControl.enabled && baseCashCheckout.amountsValid && configuredKind
-    ? verifyPhysicalCheckout(cashControl.session, configuredKind, baseCashCheckout.total, baseCashCheckout.received, roundDownActive) : ''
+    ? verifyPhysicalCheckout(cashControl.session, configuredKind, baseCashCheckout.total, baseCashCheckout.received, roundingActive) : ''
   const paymentConfirmKey = JSON.stringify([cashStore, cashControl.access?.actorId, cashControl.session?.id, cashControl.session?.roundingUnitMinor, cashControl.session?.roundingRule, cashSessionPaymentPolicy.policy?.configured, cashSessionPaymentPolicy.policy?.methodIds, sessionPaymentIssue, configuredKind, data.payId, data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, values.cliId, values.tableId, values.tableSessionId, deliveryCheckout.input, deliveryCheckout.quote, baseCashCheckout.total, baseCashCheckout.payable, baseCashCheckout.received, baseCashCheckout.change])
   useEffect(() => { setConfirmedPaymentKey('') }, [paymentConfirmKey])
   const cashProblem = cashManagementEnabled ? (!cashStorageReady ? 'Comprobando cobros pendientes…' : cashStorageIssue || (pendingCashReference ? `Verifica el cobro ${pendingCashReference} antes de continuar.` : '') || cashControl.blocking || (!cashControl.known ? 'Consultando la caja…' : '') || (cashControl.enabled && !deliveryCheckoutEnabled ? 'Activa el checkout de domicilios.' : '') || (cashControl.enabled ? sessionPaymentIssue || methodResolution.issue : '') || physicalIssue) : ''
@@ -1802,7 +1811,7 @@ export const useSales = ({
         hasItems: Boolean(data.PRODUCT?.length),
         integrityMessage: deliveryCheckoutEnabled && !deliveryCheckout.ready ? deliveryCheckout.blockingMessage : currentIntegrity.valid ? undefined : `Los importes del carrito no coinciden. ${currentIntegrity.issues[0] ?? ''}`,
         blockingMessage: checkoutBlocking,
-        payableMinor: roundDownActive ? roundingOffer.payableMinor : null
+        payableMinor: roundingActive ? roundingChoice.payableMinor : null
       })
     }
     const checkoutBlock = saleCheckoutBlock({
@@ -1914,7 +1923,7 @@ export const useSales = ({
     const submittedVariables = variablesFor(saleKeys)
     if (cashControl.enabled) {
       try {
-        const marker = buildPaymentAttempt({reference:String(code),storeId:cashStore,actorId:cashControl.access?.actorId??'',sessionId:cashControl.session?.id??'',payId:String(data.payId??''),kind:configuredKind??'',total:cashCheckout.total,received:cashCheckout.received,change:cashCheckout.change,authorizationReference,pendingOrderId:activePendingOrderId??null,...(roundDownActive?{payable:cashCheckout.payable}:{})})
+        const marker = buildPaymentAttempt({reference:String(code),storeId:cashStore,actorId:cashControl.access?.actorId??'',sessionId:cashControl.session?.id??'',payId:String(data.payId??''),kind:configuredKind??'',total:cashCheckout.total,received:cashCheckout.received,change:cashCheckout.change,authorizationReference,pendingOrderId:activePendingOrderId??null,...(roundingActive?{payable:cashCheckout.payable}:{})})
         const attempt={marker,variables:{...submittedVariables,...paymentVariables(marker)},pendingOrderId:activePendingOrderId??null}
         storeMarker(marker)
         attemptRef.current=attempt
@@ -2453,15 +2462,22 @@ export const useSales = ({
     paymentKind,
     cashCheckout: automaticCashChange ? cashCheckout : undefined,
     // Aviso de redondeo de efectivo con consentimiento explícito del cajero.
-    cashRounding: roundingOffer
+    cashRounding: roundingOffer && roundingChoice
       ? {
           message: roundingOffer.message,
           total: moneyNumber(roundingOffer.totalMinor),
-          payable: moneyNumber(roundingOffer.payableMinor),
-          rounding: -moneyNumber(-roundingOffer.roundingMinor),
+          payable: moneyNumber(roundingChoice.payableMinor),
+          rounding: signedMoneyNumber(roundingChoice.roundingMinor),
           unit: moneyNumber(roundingOffer.unitMinor),
-          active: roundDownActive,
-          accept: roundingConsent.accept,
+          active: roundingActive,
+          // Sentido aceptado o, sin consentimiento, el propuesto (configuración del comercio).
+          direction: roundingChoice.direction,
+          // Sentidos que el cajero puede elegir en esta venta, el propuesto primero.
+          options: [roundingOffer.options.DOWN, roundingOffer.options.UP]
+            .filter((option): option is NonNullable<typeof option> => option !== null)
+            .sort((a, b) => Number(b.direction === roundingOffer.direction) - Number(a.direction === roundingOffer.direction))
+            .map(option => ({ direction: option.direction, payable: moneyNumber(option.payableMinor), rounding: signedMoneyNumber(option.roundingMinor) })),
+          accept: (direction?: CashRoundingDirection) => { roundingConsent.accept(direction === 'UP' || direction === 'DOWN' ? (roundingOffer.options[direction] ? direction : roundingOffer.direction) : undefined) },
           clear: roundingConsent.clear
         }
       : null,
@@ -2494,6 +2510,7 @@ export const useSales = ({
     currentPage,
     // Skeleton solo sin datos: una página cacheada se pinta y revalida en segundo plano.
     loadingProduct: loadingWithoutData,
+    updatingProducts,
     handleChangeCheck,
     errors,
     handleUpdateAllExtra,

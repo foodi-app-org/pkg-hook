@@ -16,7 +16,7 @@ export interface CashCheckoutInfo {
   received: number | null
   /** Efectivo físico a cobrar: igual a total salvo redondeo aceptado por el cajero. */
   payable: number
-  /** payable − total (0 o negativo). La venta no cambia; es redondeo de efectivo. */
+  /** payable − total: negativo a favor del cliente, positivo a favor del comercio. La venta no cambia; es redondeo de efectivo. */
   rounding: number
   change: number
   missing: number
@@ -78,7 +78,7 @@ export function calculateCashCheckout(input: {
   receivedMode?: CashReceivedMode
   integrityMessage?: string
   blockingMessage?: string
-  /** Efectivo a cobrar tras un redondeo aceptado (unidades menores). Solo si es < total. */
+  /** Efectivo a cobrar tras un redondeo aceptado (unidades menores): menor o mayor que el total, nunca cero. */
   payableMinor?: bigint | null
 }): CashCheckoutInfo {
   const subtotal = parseCopCents(input.subtotal, false, true)
@@ -92,8 +92,10 @@ export function calculateCashCheckout(input: {
   const total = totalCents ?? 0
   const amountsValid = totalCents !== null && !input.integrityMessage
   const showCash = cash && input.hasItems && amountsValid && total > 0
-  // Redondeo aceptado: solo efectivo, solo hacia abajo y nunca negativo.
-  const rounded = showCash && typeof input.payableMinor === 'bigint' && input.payableMinor >= BigInt(0) && input.payableMinor < BigInt(total)
+  // Redondeo aceptado: solo efectivo, en cualquier sentido y nunca a $0 (sería regalar la venta).
+  let rounded = showCash && typeof input.payableMinor === 'bigint' && input.payableMinor > BigInt(0) && input.payableMinor !== BigInt(total)
+  // Un cobro redondeado fuera del rango exacto no se aplica (falla cerrado: se cobra el total).
+  if (rounded) { try { moneyNumber(input.payableMinor as bigint) } catch { rounded = false } }
   const payable = rounded ? Number(input.payableMinor) : total
   const receivedMode = cash && input.receivedMode === 'exact' ? 'exact' : 'manual'
   const receivedText = showCash && receivedMode === 'exact' ? formatMinor(BigInt(payable)).replace('.', ',') : input.receivedText
@@ -108,7 +110,7 @@ export function calculateCashCheckout(input: {
     total: input.hasItems && amountsValid ? moneyNumber(BigInt(total)) : 0,
     received: showCash && received !== null ? moneyNumber(BigInt(received)) : null,
     payable: input.hasItems && amountsValid ? moneyNumber(BigInt(payable)) : 0,
-    rounding: rounded ? -moneyNumber(BigInt(total - payable)) : 0,
+    rounding: rounded ? (payable < total ? -moneyNumber(BigInt(total - payable)) : moneyNumber(BigInt(payable - total))) : 0,
     change: 0,
     missing: 0,
     canSubmit: false,

@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 import { Cookies } from '../../cookies/index'
 import { getCurrentDomain } from '../../utils'
-import { runtimeBackendBase } from '../../utils/posRuntime'
+import { cookieSecure, runtimeBackendBase } from '../../utils/posRuntime'
 import { clearRecentOrdersStorage } from '../useManageNewOrder'
 import { clearPendingOrdersStorage } from '../useSales/helpers/pending-orders.storage'
 
@@ -84,7 +84,8 @@ export const useLogout = ({
       Cookies.remove(cookieName, {
         domain: formattedDomain,
         path: '/',
-        secure: process.env.NODE_ENV === 'production'
+        // Con `Secure` en http el navegador ignora el borrado y la cookie sobrevive al cierre de sesión.
+        secure: cookieSecure()
       })
       // Host-only copy (older builds wrote the access token without domain):
       // without this the token survived logout.

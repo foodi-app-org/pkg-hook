@@ -9,6 +9,7 @@ import {
 import {
   UPSERT_CONFIGURATION
 } from './graphql/mutations'
+import { publishConfigurationChanged } from './helper/configuration-broadcast'
 import { writeConfigurationCache } from './helper/configuration-cache'
 import {
   UpsertConfigurationInput,
@@ -40,6 +41,8 @@ export const useUpsertConfiguration = () => {
             cache,
             configuration
           )
+          // Las demás pestañas (p. ej. la caja abierta) releen el ajuste sin recargar.
+          publishConfigurationChanged(configuration)
         }
       }
     }

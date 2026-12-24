@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+import type { CashRoundingDirection } from '../../useCashManagement/checkout'
+
 /**
  * El redondeo aplica solo con oferta vigente, medio resuelto en efectivo y consentimiento activo.
  * @param hasOffer Hay oferta para el total actual.
@@ -28,8 +30,8 @@ export const roundingSignature = (input: {
   input.lines.map(line => `${String(line.pId ?? '')}:${String(line.ProQuantity ?? '')}`)
 ])
 
-/** Consentimiento aceptado y firma de la venta en la que se aceptó. */
-export interface RoundingConsentState { consent: string, signature: string }
+/** Consentimiento aceptado (oferta y sentido) y firma de la venta en la que se aceptó. */
+export interface RoundingConsentState { consent: string, signature: string, direction?: CashRoundingDirection | null }
 
 /**
  * Descarta el consentimiento si la firma de la venta cambió desde que se registró.
@@ -39,25 +41,31 @@ export interface RoundingConsentState { consent: string, signature: string }
  * @returns Estado conciliado.
  */
 export const reconcileRoundingConsent = (state: RoundingConsentState, signature: string): RoundingConsentState =>
-  state.signature === signature ? state : { consent: '', signature }
+  state.signature === signature ? state : { consent: '', signature, direction: null }
 
 /**
- * Consentimiento del cajero para redondear el efectivo de ESTA venta.
+ * Consentimiento del cajero para redondear el efectivo de ESTA venta, con el sentido que eligió
+ * (hacia abajo a favor del cliente, hacia arriba a favor del comercio).
  * Vale solo para la oferta aceptada y se anula en cuanto cambia la firma de la venta:
- * volver al mismo total o medio exige aceptar de nuevo.
+ * volver al mismo total o medio exige aceptar de nuevo. Cambiar de sentido es aceptar otra vez.
  * @param offerKey Identidad de la oferta vigente ('' si no hay oferta).
  * @param signature Firma de la venta.
  * @param isLocked true mientras la operación de caja está bloqueada o hay una venta en vuelo: accept/clear no hacen nada.
- * @returns Estado y acciones del consentimiento.
+ * @param preferred Sentido que se acepta cuando `accept` no indica uno (el configurado en el comercio).
+ * @returns Estado y acciones del consentimiento; `direction` es null si no hay consentimiento activo.
  */
-export function useCashRoundingConsent (offerKey: string, signature: string, isLocked: () => boolean): { active: boolean, accept: () => void, clear: () => void } {
-  const [state, setState] = useState<RoundingConsentState>({ consent: '', signature })
+export function useCashRoundingConsent (offerKey: string, signature: string, isLocked: () => boolean, preferred: CashRoundingDirection = 'DOWN'): { active: boolean, direction: CashRoundingDirection | null, accept: (direction?: CashRoundingDirection) => void, clear: () => void } {
+  const [state, setState] = useState<RoundingConsentState>({ consent: '', signature, direction: null })
   const current = reconcileRoundingConsent(state, signature)
   // Ajuste durante el render (patrón de React para derivar de props previas): sin efecto ni frame intermedio.
   if (current !== state) setState(current)
+  const active = offerKey !== '' && current.consent === offerKey
   return {
-    active: offerKey !== '' && current.consent === offerKey,
-    accept: () => { if (offerKey !== '' && !isLocked()) setState({ consent: offerKey, signature }) },
-    clear: () => { if (!isLocked()) setState({ consent: '', signature }) }
+    active,
+    direction: active ? current.direction ?? preferred : null,
+    accept: (direction?: CashRoundingDirection) => {
+      if (offerKey !== '' && !isLocked()) setState({ consent: offerKey, signature, direction: direction === 'UP' || direction === 'DOWN' ? direction : preferred })
+    },
+    clear: () => { if (!isLocked()) setState({ consent: '', signature, direction: null }) }
   }
 }

@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useStockUpdatedAllSubscription } from '../useStock'
 
-import { isLoadingWithoutData, shouldPrefetchNextPage } from './pageCache.helpers'
+import {isLoadingWithoutData, keepPreviousPage, shouldPrefetchNextPage } from './pageCache.helpers'
 import {
   FIND_PRODUCT_BY_BARCODE,
   GET_ALL_EXTRA_PRODUCT,
@@ -86,7 +86,7 @@ export const useProductsFood = ({
     orderBy
   }}, [categories, desc, gender, max, min, page, pState, search, priceMin, priceMax, orderBy])
 
-  const { data, loading, fetchMore, refetch, error, called } = useQuery(GET_ALL_PRODUCT_STORE, {
+  const { data: currentData, previousData, loading, fetchMore, refetch, error, called } = useQuery(GET_ALL_PRODUCT_STORE, {
     skip,
     onCompleted: (data) => {
       callback?.(data)
@@ -98,6 +98,9 @@ export const useProductsFood = ({
     variables
   })
 
+  const data = keepPreviousPage(loading, currentData, previousData)
+  /** Hay resultados en pantalla y una consulta pendiente que los reemplazará. */
+  const updating = loading && Boolean(data?.productFoodsAll)
   const productsFood = data?.productFoodsAll?.data ?? []
   const loadingWithoutData = isLoadingWithoutData(loading, Boolean(data?.productFoodsAll))
   const totalPages = Number(data?.productFoodsAll?.pagination?.totalPages ?? 0)
@@ -178,6 +181,7 @@ export const useProductsFood = ({
         loading: called ? false : loading,
         networkLoading: loading,
         loadingWithoutData,
+        updating,
         error,
         showMore,
         fetchMore,
@@ -199,6 +203,7 @@ export const useProductsFood = ({
       loading: called ? false : loading,
       networkLoading: loading,
       loadingWithoutData,
+      updating,
       error,
       isShopppingCard,
       showMore,

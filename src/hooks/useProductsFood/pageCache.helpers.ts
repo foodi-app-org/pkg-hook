@@ -15,6 +15,14 @@ interface PageState {
 export const isLoadingWithoutData = (loading: boolean, hasData: boolean): boolean => loading && !hasData
 
 /**
+ * Mientras llega una búsqueda, página o filtro nuevo se conserva la respuesta anterior. Una anterior vacía
+ * no sirve: mostraría «sin resultados» antes de saberlo.
+ */
+export const keepPreviousPage = <T extends { productFoodsAll?: { data?: unknown[] | null } | null }>(
+  loading: boolean, data: T | undefined, previous: T | undefined
+): T | undefined => data ?? (loading && (previous?.productFoodsAll?.data?.length ?? 0) > 0 ? previous : undefined)
+
+/**
  * Precarga la página siguiente solo con la actual resuelta y si existe una siguiente.
  * @param state - Estado de la consulta y paginación.
  * @param state.skip - Si la consulta está omitida.

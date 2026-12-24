@@ -126,6 +126,8 @@ query productFoodsAll(
       blockedStock
       availableStock
       shortageStock
+      # Unidades en cuentas abiertas y pedidos en espera (también sin control de inventario).
+      openOrderUnits
       carProId #Categoria a la cual pertenece el producto
       caId
       cId #Country
@@ -663,6 +665,8 @@ export const GET_ONE_PRODUCTS_FOOD = gql`
       blockedStock
       availableStock
       shortageStock
+      # Unidades en cuentas abiertas y pedidos en espera (también sin control de inventario).
+      openOrderUnits
       dId
       ctId
       tpId

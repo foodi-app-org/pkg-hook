@@ -10,6 +10,8 @@ export interface UnitAvailability {
   managed: boolean
   /** Parte de `reserved` apartada por daño o vencimiento; un servidor anterior no la envía. */
   blocked?: number | null
+  /** Unidades del producto en cuentas abiertas y pedidos en espera, controle o no inventario; un servidor anterior no la envía. */
+  openOrders?: number | null
 }
 
 type AvailabilityListener = (units: readonly UnitAvailability[]) => void
@@ -59,7 +61,9 @@ export function applyAvailability (cache: ApolloCache<unknown>, units: readonly 
         // Sin el dato se conserva el que había: apartado y en pedidos son cifras distintas.
         blockedStock: (current: unknown) => typeof unit.blocked === 'number' ? unit.blocked : current,
         availableStock: () => unit.available,
-        shortageStock: () => unit.shortage
+        shortageStock: () => unit.shortage,
+        // Sin control de inventario no hay reserva: es lo único que dice que el producto ya está en un pedido.
+        openOrderUnits: (current: unknown) => typeof unit.openOrders === 'number' ? unit.openOrders : current
       },
       broadcast: true
     })

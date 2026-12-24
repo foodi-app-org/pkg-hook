@@ -179,6 +179,7 @@ export interface UseSalesReturn {
     datCat: any[]
     currentPage: number
     loadingProduct: boolean
+    updatingProducts?: boolean
     handleChangeCheck: (caId: string) => void
     errors: Record<string, boolean>
     handleUpdateAllExtra: () => void

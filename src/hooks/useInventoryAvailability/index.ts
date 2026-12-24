@@ -16,7 +16,7 @@ export const INVENTORY_AVAILABILITY = gql`
       kind
       storeId
       version
-      units { unitType unitId onHand reserved available shortage managed blocked }
+      units { unitType unitId onHand reserved available shortage managed blocked openOrders }
     }
   }
 `

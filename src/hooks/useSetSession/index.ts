@@ -1,5 +1,6 @@
 import { Cookies } from '../../cookies'
 import { getCurrentDomain } from '../../utils'
+import { cookieSecure } from '../../utils/posRuntime'
 
 export const useSetSession = () => {
   const handleSession = async (props:{ cookies: { name: string; value: string; domain?: string }[] }) => {
@@ -25,7 +26,8 @@ export const useSetSession = () => {
 
           // HTTPS-only only when the app is served over https: browsers drop
           // `secure` cookies on http:// (closed POS deployments on the LAN).
-          const secure = globalThis.window?.location?.protocol === 'https:'
+          // Never on a host that is also served over http (see cookieSecure).
+          const secure = cookieSecure()
           await Cookies.set(name, value, {
             domain: formattedDomain,
             path: '/',
