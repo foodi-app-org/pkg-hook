@@ -1,7 +1,7 @@
 import { autoRefreshGate } from '../../utils/refreshGate'
 
-const EVENT = 'venty:delivery-catalog-changed'
-const CHANNEL = 'venty-delivery-catalog-v1'
+const EVENT = 'pos:delivery-catalog-changed'
+const CHANNEL = 'pos-delivery-catalog-v1'
 export function publishDeliveryCatalogChange(storeId: string): void {
   if (typeof window === 'undefined' || !storeId) return
   window.dispatchEvent(new CustomEvent(EVENT, { detail: storeId }))

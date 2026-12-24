@@ -1,3 +1,5 @@
+import { downloadBlob } from '../../utils/downloadBlob'
+
 /**
  * Shape of the generic Electron IPC bridge the POS preload actually exposes
  * (`window.electron.ipcRenderer`). We only rely on `invoke`, and only when a
@@ -33,19 +35,7 @@ const getElectronIpc = (): ElectronIpcBridge['ipcRenderer'] | null => {
  * @returns `true` once the download has been triggered.
  */
 const browserDownload = async (response: Response, fileName: string): Promise<boolean> => {
-  const blob = await response.blob()
-  const url = globalThis.URL.createObjectURL(blob)
-  try {
-    const link = document.createElement('a')
-    link.href = url
-    link.setAttribute('download', fileName)
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-  } finally {
-    // Always revoke to avoid leaking Blob URLs, even if the click throws.
-    globalThis.URL.revokeObjectURL(url)
-  }
+  downloadBlob(await response.blob(), fileName)
   return true
 }
 

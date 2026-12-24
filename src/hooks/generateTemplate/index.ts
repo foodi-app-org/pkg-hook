@@ -1,5 +1,6 @@
-import { saveAs } from 'file-saver'
 import * as Excel from 'xlsx'
+
+import { downloadBlob } from '../../utils/downloadBlob'
 
 /**
  * Class to generate Excel reports.
@@ -45,7 +46,7 @@ export class GenerateReport {
     const blob = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
     const fileName = this.GenExcelReportFileName(type)
     if (fileName) {
-      saveAs(blob, String(fileName))
+      downloadBlob(blob, String(fileName))
     } else {
       throw new TypeError('Invalid report type provided.')
     }

@@ -1,8 +1,6 @@
 {
   "dependencies": {
-    "file-saver": "2.0.5",
     "js-cookie": "3.0.5",
-    "lodash": "4.17.23",
     "qrcode": "1.5.4",
     "typesdefs": "1.0.9",
     "xlsx": "0.18.5"
@@ -14,9 +12,7 @@
     "@babel/preset-typescript": "7.28.5",
     "@eslint/js": "9.39.2",
     "@tanstack/react-query": "5.104.2",
-    "@types/file-saver": "2.0.7",
     "@types/js-cookie": "3.0.6",
-    "@types/lodash": "4.17.23",
     "@types/mocha": "10.0.10",
     "@types/react": "18.0.20",
     "@typescript-eslint/eslint-plugin": "8.54.0",

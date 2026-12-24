@@ -1,7 +1,7 @@
 import { useQuery } from '@apollo/client'
-import groupBy from 'lodash/groupBy'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { groupBy } from '../../../utils/groupBy'
 import { GET_SALES_STORE_BOARD } from '../queries'
 
 type OrderDate = string | Date | null | undefined

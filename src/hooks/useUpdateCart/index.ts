@@ -1,9 +1,9 @@
 // useUpdateCart.ts
-import debounce from 'lodash/debounce'
 import { useState, useEffect } from 'react'
 
 import { Cookies } from '../../cookies'
 import { getCurrentDomain } from '../../utils'
+import { debounce } from '../../utils/debounce'
 import { trigger } from '../useEvent'
 
 /**

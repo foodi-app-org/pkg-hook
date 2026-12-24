@@ -29,7 +29,7 @@ const MAX_PROCESSED_EVENTS = 500
 /** Recent orders survive reloads per store and browser (convenience; the server stays the source). */
 const PERSISTED_ORDERS = 30
 const PERSISTED_MAX_AGE_MS = 24 * 60 * 60 * 1000
-const RECENT_ORDERS_STORAGE_PREFIX = 'venty.recentOrders.v1:'
+const RECENT_ORDERS_STORAGE_PREFIX = 'pos.recentOrders.v1:'
 const storageKey = (idStore: string): string => `${RECENT_ORDERS_STORAGE_PREFIX}${idStore}`
 
 const GET_ORDER_ADMINISTRATIVE = gql`

@@ -18,8 +18,8 @@ describe('clearRecentOrdersStorage', () => {
 
   it('borra los pedidos recientes de todas las tiendas y deja el resto', () => {
     const localStorage = memoryStorage({
-      'venty.recentOrders.v1:store-a': '[]',
-      'venty.recentOrders.v1:store-b': '[]',
+      'pos.recentOrders.v1:store-a': '[]',
+      'pos.recentOrders.v1:store-b': '[]',
       'other.key': 'keep'
     })
     globalWithWindow.window = { localStorage }

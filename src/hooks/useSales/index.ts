@@ -968,7 +968,7 @@ export const useSales = ({
   cashScopeRef.current = cashStore
   const cashActorRef = useRef(cashControl.access?.actorId)
   cashActorRef.current = cashControl.access?.actorId
-  const storageKey = `venty:pending-cash-sale:${cashStore}`
+  const storageKey = `pos:pending-cash-sale:${cashStore}`
   // F-01: last sale sent without cash control whose outcome is not confirmed (reused on an identical retry).
   // Persisted per store (hash + keys only) so a reload, which restores the cart from cookie, keeps it.
   const saleAttemptKey = cashStore ? `pos:unconfirmed-sale:${cashStore}` : ''
