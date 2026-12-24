@@ -14,7 +14,7 @@ export const useElectronUpdater = () => {
 
   useEffect(() => {
     const api = window.updater
-    if (!api) return
+    if (!api) return undefined
 
     let active = true
     let receivedLiveEvent = false

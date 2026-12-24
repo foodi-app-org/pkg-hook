@@ -40,7 +40,11 @@ const validCount = (value: unknown): boolean => {
   return value === null || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0)
 }
 
-/** Validate the API contract, never generate weeks or compute comparisons here. */
+/**
+ * Validate the API contract, never generate weeks or compute comparisons here.
+ * @param rows Filas del servidor.
+ * @returns Semana validada.
+ */
 export const normalizeWeeklyStock = (rows: WeeklyStockWire[]): WeeklyStockMovement[] => {
   if (!Array.isArray(rows) || rows.length !== 7) {
     throw new Error('Respuesta semanal incompleta')

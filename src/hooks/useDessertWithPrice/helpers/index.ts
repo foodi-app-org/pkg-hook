@@ -42,7 +42,12 @@ export const transformData = (dataExtra: ExtraItem[]): ExtraItem[] => {
 
 const units = (value: unknown): number => Math.max(0, Math.trunc(Number(value)) || 0)
 
-/** La línea muestra lo mismo que la última lectura del servidor: esa lectura es la que vio la persona. */
+/**
+ * La línea muestra lo mismo que la última lectura del servidor: esa lectura es la que vio la persona.
+ * @param line Línea del editor.
+ * @param read Última lectura del servidor.
+ * @returns `true` si coinciden.
+ */
 export const matchesRead = (line: ExtraItem, read: ExtraItem): boolean =>
   String(line.extraName ?? '') === String(read.extraName ?? '') &&
   Number(line.extraPrice ?? 0) === Number(read.extraPrice ?? 0) &&
@@ -55,6 +60,7 @@ export const matchesRead = (line: ExtraItem, read: ExtraItem): boolean =>
  * @param exPid Complemento.
  * @param line Línea del editor.
  * @param read Lectura del servidor sobre la que se editó; sin ella se envía todo.
+ * @returns Variables de la mutación.
  */
 export const buildExtraEdit = (exPid: string, line: ExtraItem, read?: ExtraItem) => {
   const manageStock = Boolean(line.manageStock)

@@ -1,8 +1,11 @@
-import React from 'react'
 import { MockedProvider } from '@apollo/client/testing'
 import { renderHook, act } from '@testing-library/react'
-import { useCreateCategoryProduct } from './index'
+import React from 'react'
+
 import { CREATE_CATEGORY_PRODUCT } from './queries'
+
+import { useCreateCategoryProduct } from './index'
+
 
 const variables = { input: { pName: 'Bebidas', ProDescription: '' } }
 

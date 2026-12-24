@@ -39,6 +39,7 @@ export interface UsePushNotificationsReturn {
 /**
  *
  * @param error
+ * @returns Instancia de `Error`.
  */
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error))
@@ -48,6 +49,7 @@ function toError(error: unknown): Error {
  * Manages the browser permission, service worker, PushSubscription and backend registration.
  * Call onClickEnablePushNotifications from a user interaction to complete the full setup.
  * 
+ * @returns Estado y acciones de las notificaciones push.
  */
 export const usePushNotifications = (): UsePushNotificationsReturn => {
   // Keep the first render deterministic for Next.js SSR/hydration.

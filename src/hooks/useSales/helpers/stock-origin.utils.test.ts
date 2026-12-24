@@ -1,7 +1,8 @@
-import type { SalesState } from '../types'
 import { toSaleLineInput } from './extra-input.utils'
 import { setStockOrigin } from './stock-origin.utils'
 import { cartToTableItems } from './table-session-cart.utils'
+
+import type { SalesState } from '../types'
 
 const state = { PRODUCT: [{ pId: 'a', ProQuantity: 2, ProPrice: 100 }, { pId: 'b', ProQuantity: 1, ProPrice: 50 }], totalAmount: 150 } as unknown as SalesState
 const chosen = setStockOrigin(state, { pId: 'a', stockOrigin: 'LOT:1', stockOriginLabel: 'Lote 1' })

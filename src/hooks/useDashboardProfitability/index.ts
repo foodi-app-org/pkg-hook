@@ -2,6 +2,7 @@ import { gql, useQuery } from '@apollo/client'
 import { useMemo } from 'react'
 
 import { DashboardFilterInput } from '../useDashboardSummary'
+
 import type {
   DashboardProfitability,
   DashboardProfitabilityDimension,

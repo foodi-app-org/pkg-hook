@@ -52,7 +52,11 @@ export const stockShortfallOf = (errors: readonly SaleErrorLike[] | null | undef
   }
 }
 
-/** "Existencias 6 · Reservadas 4 · Disponibles 2" (existencias omitted when unknown). */
+/**
+ * "Existencias 6 · Reservadas 4 · Disponibles 2" (existencias omitted when unknown).
+ * @param shortfall Faltante de existencias.
+ * @returns Desglose legible.
+ */
 export const shortfallBreakdown = (shortfall: Pick<StockShortfall, 'onHand' | 'reserved' | 'available'>): string =>
   [shortfall.onHand !== null ? `Existencias ${shortfall.onHand}` : null, `Reservadas ${shortfall.reserved}`, `Disponibles ${shortfall.available}`]
     .filter(Boolean).join(' · ')

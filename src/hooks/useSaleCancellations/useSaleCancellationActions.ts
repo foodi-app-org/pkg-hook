@@ -58,15 +58,16 @@ const financialResultError = () => new Error(
   'No se pudo verificar el resultado en el servidor. Consulta el estado de la venta y reutiliza la misma clave de idempotencia; no generes otro pago.'
 )
 
-export interface SaleCancellationActionsOptions extends Pick<
+export type SaleCancellationActionsOptions = Pick<
   UseSaleCancellationOptions, 'sendNotification' | 'extraRefetchQueries' | 'onResolved'
-> {}
+>
 
 /**
  * Mutations for the backend v2, without optimistic writes.
  * Every request must carry a stable caller-owned idempotencyKey. A transport
  * failure does not prove rollback: retry only with the SAME key and payload.
  * @param options
+ * @returns Acciones de cancelación y acción pendiente.
  */
 export function useSaleCancellationActions(options: SaleCancellationActionsOptions = {}) {
   const { sendNotification = noNotification, extraRefetchQueries = [], onResolved } = options
@@ -165,6 +166,7 @@ export function useSaleCancellationActions(options: SaleCancellationActionsOptio
       })
       throw error
     } finally {
+      // eslint-disable-next-line require-atomic-updates -- candado en ref: solo lo libera quien lo tomó
       operationInFlight.current = false
       setPendingAction(null)
     }

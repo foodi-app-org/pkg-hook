@@ -68,6 +68,7 @@ interface ExtraLine {
  * persisted extras from rows that only exist in the local editor state.
  * Numeric IDs (including 0) are treated as valid identifiers.
  * @param line
+ * @returns `true` si la línea ya está guardada.
  */
 const hasPersistedExPid = (line?: ExtraLine | null): boolean => {
   const exPid = line?.exPid
@@ -82,6 +83,8 @@ const hasPersistedExPid = (line?: ExtraLine | null): boolean => {
 /**
  * Da su clave de alta a cada línea sin guardar que aún no la tenga.
  * @param state Líneas del editor.
+ * @param state.Lines Líneas que se revisan.
+ * @returns Estado con claves de alta asignadas.
  */
 const withCreateKeys = (state: { Lines: ExtraLine[] }): { Lines: ExtraLine[] } =>
   Array.isArray(state?.Lines) && state.Lines.some(line => line && !line.exPid && !line.createKey)

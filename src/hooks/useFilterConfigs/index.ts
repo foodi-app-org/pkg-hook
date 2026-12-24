@@ -112,6 +112,8 @@ const isFilterTabs = (data: unknown): data is FilterTab[] => {
 
 /**
  * Normalizes a selection entry to an array of selected value ids.
+ * @param entry Selección del grupo.
+ * @returns Identificadores seleccionados.
  */
 const toIdArray = (entry: Set<string> | string[] | undefined): string[] => {
   if (!entry) return []
@@ -120,6 +122,9 @@ const toIdArray = (entry: Set<string> | string[] | undefined): string[] => {
 
 /**
  * Finds a value definition inside a group by its id.
+ * @param group Grupo de filtros.
+ * @param id Identificador del valor.
+ * @returns Valor encontrado o `undefined`.
  */
 const findValue = (group: FilterGroup, id: string): FilterValue | undefined =>
   group.values.find(v => (v.id ?? v.description) === id)
@@ -220,6 +225,11 @@ export type UseFilterConfigsResult = {
  * Fetches filter configs from the backend and exposes typed, validated tabs.
  * Picks the active record with the lowest `priority` number.
  * Falls back to an empty array when data is missing or malformed.
+ * @param root0 Opciones del hook.
+ * @param root0.idStore Comercio activo.
+ * @param root0.skip Omite la consulta.
+ * @param root0.onError Se llama si falla la consulta.
+ * @returns Filtros validados y estado de la consulta.
  */
 export const useFilterConfigs = ({
   idStore,

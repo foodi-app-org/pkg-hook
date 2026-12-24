@@ -20,6 +20,11 @@ const API_URL = (
 
 const WHATSAPP_CAMPAIGN_UPLOAD_URL = `${API_URL}/api/campaign`
 
+/**
+ * Extrae el mensaje de error de una respuesta.
+ * @param payload Cuerpo de la respuesta.
+ * @returns Mensaje, si existe.
+ */
 function getApiError(payload: unknown): string | undefined {
   if (typeof payload === 'string' && payload.trim()) {
     return payload
@@ -57,6 +62,11 @@ function getApiError(payload: unknown): string | undefined {
   return undefined
 }
 
+/**
+ * Envía el Excel de una campaña de WhatsApp.
+ * @param input Archivo y datos de la campaña.
+ * @returns Respuesta del servidor.
+ */
 export async function uploadWhatsAppCampaignExcel(
   input: UploadWhatsAppCampaignInput
 ): Promise<WhatsAppCampaignResponse> {

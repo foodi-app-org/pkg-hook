@@ -1,10 +1,12 @@
 import { useQuery } from '@apollo/client'
-import type { IStore } from 'typesdefs/dist/hooks/hooks/useStore/types'
+
 
 import { filterAndSortByDate } from '../useRestaurant/helpers'
 import { getStatusForStores } from '../useRestaurant/helpers/manageStatusOpen'
 
 import { GET_ALL_FAV_STORE } from './queries'
+
+import type { IStore } from 'typesdefs/dist/hooks/hooks/useStore/types'
 
 export const useFavoriteStores = () => {
   const {

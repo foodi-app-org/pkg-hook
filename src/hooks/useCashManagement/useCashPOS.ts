@@ -1,16 +1,25 @@
 import {useApolloClient} from '@apollo/client'
 import {useCallback,useEffect,useMemo,useRef,useSyncExternalStore} from 'react'
-import * as Q from './queries'
-import type {CashContext,CashRegister,CashSession,FinancialMethod} from './types'
+
 import {createCashStore,retainEqual} from './cash-realtime.store'
-import {useCashRealtime} from './useCashRealtime'
+import * as Q from './queries'
 import {ownShiftRegisterToAdopt} from './register-adoption'
 import {POS_SESSION,type CashSignal,type CashTopic} from './subscriptions'
+import {useCashRealtime} from './useCashRealtime'
+
+import type {CashContext,CashRegister,CashSession,FinancialMethod} from './types'
 export type CashPOSSession=Pick<CashSession,'id'|'registerId'|'status'|'openedBy'|'businessDate'|'roundingUnitMinor'|'roundingRule'>
 const EMPTY_REGISTERS:CashRegister[]=[];const EMPTY_METHODS:FinancialMethod[]=[]
 type Snapshot={access?:CashContext;registerId:string;registers:CashRegister[];methods:FinancialMethod[];session:CashPOSSession|null;known:boolean;connection:'connecting'|'live'|'offline';error?:Error}
 const initial=():Snapshot=>({registerId:'',registers:EMPTY_REGISTERS,methods:EMPTY_METHODS,session:null,known:false,connection:'connecting'})
 const rememberRegister=(storeId:string,actorId:string,id:string):void=>{try{window.sessionStorage.setItem(`pos:cash-register:${storeId}:${actorId}`,id)}catch{/* storage unavailable: the selection stays in memory */}}
+/**
+ * Estado de caja del punto de venta, sincronizado en tiempo real.
+ * @param storeId Comercio activo.
+ * @param enabled Activa la sincronización.
+ * @param _poll Sin uso; se conserva por compatibilidad.
+ * @returns Estado de la caja y sus acciones.
+ */
 export function useCashPOS(storeId:string,enabled=true,_poll=false){
  const client=useApolloClient()
  const store=useMemo(()=>createCashStore(initial()),[client,storeId,enabled])
@@ -58,7 +67,7 @@ export function useCashPOS(storeId:string,enabled=true,_poll=false){
   if(event.kind==='READY'){
    if(control.actorId!==event.actorId){
     control.selected='';control.manual=false
-    try{control.selected=window.sessionStorage.getItem(`pos:cash-register:${storeId}:${event.actorId}`)??''}catch{}
+    try{control.selected=window.sessionStorage.getItem(`pos:cash-register:${storeId}:${event.actorId}`)??''}catch{/* sin almacenamiento: no hay caja recordada */}
    }
    control.connected=true;control.actorId=event.actorId;++control.revision;control.full=true;store.set({...initial(),registerId:control.selected});void run();return}
   if(!control.connected)return
@@ -79,7 +88,7 @@ export function useCashPOS(storeId:string,enabled=true,_poll=false){
   }
  }
  useCashRealtime(storeId,enabled&&Boolean(storeId),onSignal,error=>{if(!valid())return;control.connected=false;++control.revision;control.full=false;control.dirty.clear();store.set({...initial(),registerId:control.selected,connection:'offline',error})})
- const selectRegister=useCallback((id:string)=>{if(scope.current!==store||!control.alive||id===control.selected)return;control.selected=id;control.manual=true;++control.revision;try{window.sessionStorage.setItem(`pos:cash-register:${storeId}:${control.actorId}`,id)}catch{};store.set({...store.getSnapshot(),registerId:id,session:null,known:false});control.full=true;void run()},[control,store,storeId,run])
+ const selectRegister=useCallback((id:string)=>{if(scope.current!==store||!control.alive||id===control.selected)return;control.selected=id;control.manual=true;++control.revision;try{window.sessionStorage.setItem(`pos:cash-register:${storeId}:${control.actorId}`,id)}catch{/* sin almacenamiento: la selección queda en memoria */};store.set({...store.getSnapshot(),registerId:id,session:null,known:false});control.full=true;void run()},[control,store,storeId,run])
  const access=state.access,active=enabled&&access?.enabled===true,known=enabled?state.known:false,registerId=state.registerId,current=state.session
  const blocking=!enabled?'':state.error?`No se pudo sincronizar caja: ${state.error.message}`:!known?'Consultando la sesión de caja…':!active?'':!access?.canRead||!access.canCollect?'No tienes permiso de cobro.':!registerId?'Selecciona una caja.':!state.registers.some(r=>r.id===registerId&&r.active)?'Selecciona una caja activa.':!current||current.registerId!==registerId?'Abre un turno en la caja seleccionada.':current.openedBy!==access.actorId?'Esta caja física está ocupada por otro operador. Selecciona una caja libre o tu propio turno.':current.status!=='OPEN'?'Tu turno ya no admite cobros. Completa el cierre para abrir otro.':''
  return useMemo(()=>({enabled:active,known,access,registerId,selectRegister,registers:state.registers,session:current,methods:state.methods,blocking,refresh,client,error:state.error,connection:state.connection}),[active,known,access,registerId,selectRegister,state.registers,current,state.methods,blocking,refresh,client,state.error,state.connection])

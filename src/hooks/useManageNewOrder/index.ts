@@ -11,8 +11,8 @@ import { useOrderStatusTypes } from '../useOrderStatusTypes'
 
 import { mapInboxSummary, type InboxSummary, type InboxSaleSnapshot } from './commercial'
 import { createInboxDetailLoader } from './loadDetails'
-import { INBOX_COMMERCIAL_SUMMARY } from './queries'
 import { readOrderOperatorSchema } from './operator-schema'
+import { INBOX_COMMERCIAL_SUMMARY } from './queries'
 
 
 import type {
@@ -121,6 +121,11 @@ const readPersistedOrders = (idStore: string): StoreOrder[] => {
   }
 }
 
+/**
+ * Quita los datos del operador de la evidencia de pago.
+ * @param order Pedido recibido.
+ * @returns Pedido sin esos datos.
+ */
 function withoutOperatorProfile (order: StoreOrder): StoreOrder {
   if (!Array.isArray(order.cashPaymentEvidence)) return order
   return {

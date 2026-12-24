@@ -2,6 +2,11 @@ import { computeSaleSettlement } from 'exact-cart-totals'
 
 import type { DeliveryDraft, DeliveryInput, DeliveryMethod, DeliveryQuote, DeliveryTotals } from './types'
 const LIMIT = 9007199254740991n
+/**
+ * Convierte un importe decimal en centavos exactos.
+ * @param value Importe con máximo dos decimales.
+ * @returns Importe en centavos.
+ */
 export function cents(value: string): bigint {
   if (!/^(0|[1-9]\d{0,13})(\.\d{1,2})?$/.test(value)) throw new Error('Importe inválido: máximo dos decimales')
   const [whole, fraction = ''] = value.split('.')
@@ -9,17 +14,37 @@ export function cents(value: string): bigint {
   if (result > LIMIT) throw new Error('Importe fuera del rango exacto')
   return result
 }
+/**
+ * Convierte centavos en un importe decimal.
+ * @param value Importe en centavos.
+ * @returns Importe con dos decimales.
+ */
 export function decimal(value: bigint): string {
   if (value < 0n || value > LIMIT) throw new Error('Importe fuera del rango exacto')
   return `${value/100n}.${String(value%100n).padStart(2,'0')}`
 }
+/**
+ * Convierte un importe en número y rechaza la pérdida de precisión.
+ * @param value Importe decimal.
+ * @returns Importe como número.
+ */
 export function numberMoney(value: string): number {
   const n = Number(cents(value))/100
   if (cents(String(n)) !== cents(value)) throw new Error('Importe no representable por el contrato Float')
   return n
 }
+/**
+ * Normaliza el importe escrito; admite coma decimal.
+ * @param value Texto ingresado.
+ * @returns Importe con dos decimales.
+ */
 export function formatDraftMoney(value: string): string { return decimal(cents(value.trim().replace(',', '.'))) }
 export const blankDraft = (): DeliveryDraft => ({methodId:'',customerFee:'',providerCost:'',providerName:'',providerRef:''})
+/**
+ * Borrador inicial para un método de domicilio.
+ * @param method Método elegido.
+ * @returns Borrador con la tarifa predeterminada.
+ */
 export function draftFor(method: DeliveryMethod): DeliveryDraft { return {...blankDraft(),methodId:method.id,customerFee:method.defaultFee ?? ''} }
 /**
  * Borrador efectivo del checkout: sin modalidad elegida se usa «Sin domicilio» (modo NONE), también al retomar
@@ -104,6 +129,12 @@ export function pendingDeliveryValue({ requireSelection, posCharge, savedValue }
   return String(posCharge).replace('.', ',')
 }
 export const merchantPaysCost = (mode: DeliveryMethod['mode']) => ['MERCHANT','MERCHANT_EXTERNAL','MERCHANT_SUBSIDIZED','MERCHANT_SUBSIDIZED_EXTERNAL'].includes(mode)
+/**
+ * Valida el borrador y arma los datos de la cotización.
+ * @param method Método elegido.
+ * @param draft Borrador del domicilio.
+ * @returns Datos para el servidor.
+ */
 export function makeInput(method: DeliveryMethod, draft: DeliveryDraft): DeliveryInput {
   if (!method.active || method.id !== draft.methodId) throw new Error('Selecciona una modalidad activa')
   const input: DeliveryInput = {methodId:method.id,expectedRevision:method.revision}
@@ -121,6 +152,13 @@ export function makeInput(method: DeliveryMethod, draft: DeliveryDraft): Deliver
   }
   return input
 }
+/**
+ * Totales del cobro con domicilio y propina.
+ * @param net Mercancía neta.
+ * @param q Cotización del domicilio.
+ * @param tip Propina voluntaria.
+ * @returns Totales del cobro.
+ */
 export function checkoutTotals(net: string, q: DeliveryQuote, tip='0.00'): DeliveryTotals {
   const result = computeSaleSettlement({ merchandiseNet: net, deliveryTerms: q, tip })
   return { merchandiseNet:result.merchandiseNet, posCharge:result.posCharge, checkoutTotal:result.checkoutTotal,
@@ -128,7 +166,11 @@ export function checkoutTotals(net: string, q: DeliveryQuote, tip='0.00'): Deliv
     thirdPartyPayable:result.thirdPartyPayable!, merchantCost:result.merchantCost }
 }
 
-/** Restore data only, never a quote. Unknown/malformed snapshots require reselection. */
+/**
+ * Restore data only, never a quote. Unknown/malformed snapshots require reselection.
+ * @param value Borrador guardado, sin validar.
+ * @returns Borrador válido o `null`.
+ */
 export function readDeliveryDraft(value: unknown): DeliveryDraft|null {
   if (!value || typeof value!=='object') return null
   const source=value as Record<string,unknown>, clean=blankDraft()

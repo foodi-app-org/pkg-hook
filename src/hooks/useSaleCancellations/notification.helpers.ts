@@ -41,6 +41,7 @@ const KNOWN_CODES: Record<string, string> = {
 /**
  * GraphQL errors may contain an application code in extensions.code.
  * @param error
+ * @returns Descripción del error para mostrar.
  */
 export function cancellationErrorDescription(error: unknown): string {
   const e = error as Partial<ApolloError> | undefined
@@ -55,6 +56,7 @@ export function cancellationErrorDescription(error: unknown): string {
  * Never advertise bank confirmation based only on an operator's attestation.
  * @param view
  * @param action
+ * @returns Notificación que corresponde a la acción.
  */
 export function notificationForCancellation(view: SaleCancellationView, action: SaleCancellationAction): CancellationToast {
   if (action === 'requestManualReview') {return {
@@ -131,6 +133,7 @@ export function notificationForCancellation(view: SaleCancellationView, action: 
 /**
  * Amount strings stay exact: avoid floats for real money.
  * @param raw
+ * @returns Importe en pesos con formato, o `—` si no es válido.
  */
 export function formatCancellationMinorCOP(raw: string | null | undefined): string {
   if (typeof raw !== 'string' || !/^-?(0|[1-9]\d*)$/.test(raw)) return '—'

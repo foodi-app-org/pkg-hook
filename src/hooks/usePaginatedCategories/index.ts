@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@apollo/client'
-import type { ApolloError } from '@apollo/client'
+import { useCallback, useEffect, useState } from 'react'
+
 import { GET_PAGINATED_CATEGORY_PRODUCTS } from './queries'
+
+import type { ApolloError } from '@apollo/client'
+
 
 export interface PaginatedCategory {
   __typename?: 'catProducts'

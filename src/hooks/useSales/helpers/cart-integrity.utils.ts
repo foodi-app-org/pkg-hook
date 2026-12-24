@@ -1,6 +1,6 @@
+import { applyDiscountToCart, includedFixedTaxCents, reapplyActiveDiscount, reconcileUnavailableDiscount, TypeDiscount, type CartLineTaxes } from './apply-discount-to-cart.utils'
 import { addCents, moneyCents, settledMoneyCents, multiplyMoneyCents, percentMoneyCents, sumMoneyCents } from './money-minor.utils'
 import { hasPricingSources, isCourtesyProduct } from './pricing.utils'
-import { applyDiscountToCart, includedFixedTaxCents, reapplyActiveDiscount, reconcileUnavailableDiscount, TypeDiscount, type CartLineTaxes } from './apply-discount-to-cart.utils'
 
 /** Independently check line-item prices, discounts and the cash bridge.
  * Never count an invalid price as a free product. Never silently repair here.
@@ -34,6 +34,16 @@ const debugNumber = (value: unknown): string | null => {
   return text.length <= 100 && /^[+-]?\d+(?:[.,]\d+)?(?:e[+-]?\d+)?$/i.test(text) ? text : null
 }
 // lineTaxes: impuesto por línea (withCartTaxes); la bolsa incluida no es descontable (DSC-3).
+/**
+ * Audita precios, cantidades y descuento del carrito.
+ * @param state Estado del carrito.
+ * @param state.PRODUCT Líneas del carrito.
+ * @param state.discountType Tipo de descuento.
+ * @param state.discountAmount Importe del descuento.
+ * @param state.discountPercent Porcentaje de descuento.
+ * @param lineTaxes Impuesto por línea.
+ * @returns Totales y problemas encontrados.
+ */
 export function auditCart(state: { PRODUCT?: unknown; discountType?: unknown; discountAmount?: unknown; discountPercent?: unknown }, lineTaxes?: CartLineTaxes): CartIntegrity {
   const issues: string[] = []
   const lines: CartIntegrityLine[] = []
@@ -58,19 +68,19 @@ export function auditCart(state: { PRODUCT?: unknown; discountType?: unknown; di
     if (!Number.isSafeInteger(q) || q < 1) issues.push(`${label}: cantidad inválida`)
     const free = isCourtesyProduct(product.free)
     const baseNet = read(product.ProPrice, label)
-    const baseGross = free ? 0 : product.unitPrice != null
+    const baseGross = free ? 0 : (product.unitPrice !== null && product.unitPrice !== undefined)
       ? multiplyMoneyCents(product.unitPrice, product.ProQuantity)
       : moneyCents(product.originalProPrice ?? product.ProPrice)
     if (baseGross === null) issues.push(`${label}: precio base inválido`)
     if (baseNet > (baseGross ?? 0) || (free && baseNet !== 0)) issues.push(`${label}: precio neto inconsistente`)
     let rowGross = baseGross ?? 0, rowNet = baseNet
     const extras: CartIntegrityLine['extras'] = []
-    if (product.dataExtra != null && !Array.isArray(product.dataExtra)) issues.push(`${label}: complementos inválidos`)
+    if ((product.dataExtra !== null && product.dataExtra !== undefined) && !Array.isArray(product.dataExtra)) issues.push(`${label}: complementos inválidos`)
     for (const [extraIndex, extra] of (Array.isArray(product.dataExtra) ? product.dataExtra : []).entries()) {
       const qty = Number(extra?.quantity ?? 0)
       if (qty === 0) continue
       if (!Number.isSafeInteger(qty) || qty < 1) { issues.push(`${label}: cantidad de complemento inválida`); continue }
-      const g = extra?.extraPrice != null ? multiplyMoneyCents(extra.extraPrice, qty) : moneyCents(extra?.originalNewExtraPrice ?? extra?.newExtraPrice)
+      const g = (extra?.extraPrice !== null && extra?.extraPrice !== undefined) ? multiplyMoneyCents(extra.extraPrice, qty) : moneyCents(extra?.originalNewExtraPrice ?? extra?.newExtraPrice)
       const n = read(extra?.newExtraPrice, `${label}: complemento`)
       if (g === null || n > g || (free && n !== g)) issues.push(`${label}: precio de complemento inconsistente`)
       extras.push({ index: extraIndex + 1, quantity: qty, grossCents: g, netCents: settledMoneyCents(extra?.newExtraPrice), unitPrice: debugNumber(extra?.extraPrice), originalTotal: debugNumber(extra?.originalNewExtraPrice), net: debugNumber(extra?.newExtraPrice) })
@@ -104,7 +114,11 @@ export function auditCart(state: { PRODUCT?: unknown; discountType?: unknown; di
 }
 
 /** GraphQL DiscountInput.value is Int; preserve the original unit, never turn
- * a fixed amount into a percentage. Reject what the contract cannot express. */
+ * a fixed amount into a percentage. Reject what the contract cannot express.
+ * @param type Tipo de descuento.
+ * @param value Valor en su unidad original.
+ * @returns Mensaje de error, vacío si es válido.
+ */
 export function validateDiscountPayload(type: string, value: number): string {
   if (type !== 'PERCENT' && type !== 'AMOUNT') return 'Tipo de descuento inválido.'
   if (!Number.isInteger(value) || value < 0 || value > (type === 'PERCENT' ? 100 : 2147483647)) {
@@ -116,7 +130,10 @@ export function validateDiscountPayload(type: string, value: number): string {
 /** The reducer calls this only for price-affecting actions, after stock checks.
  * Rebuild the current discount from original bases, never from discounted net.
  * Reject stale visual-only discounts (percentage with no confirmed amount).
- * @param lineTaxes impuesto por línea (DSC-3). */
+ * @param lineTaxes impuesto por línea (DSC-3).
+ * @param state Estado del carrito.
+ * @returns Estado con precios recalculados.
+ */
 export function repriceCartAfterMutation<T extends { PRODUCT?: unknown; discountAmount?: number; discountPercent?: number }>(state: T, lineTaxes?: CartLineTaxes): T {
   if (!hasPricingSources(state.PRODUCT)) return state
   const reconciled = reconcileUnavailableDiscount(state, lineTaxes)
@@ -126,7 +143,11 @@ export function repriceCartAfterMutation<T extends { PRODUCT?: unknown; discount
 }
 
 /** The GraphQL payload independently contains line net prices and extra totals.
- * Check its monetary bridge just before sending. */
+ * Check its monetary bridge just before sending.
+ * @param lines Líneas del envío.
+ * @param expected Subtotal esperado.
+ * @returns `true` si el subtotal coincide.
+ */
 export function auditPayloadSubtotal(lines: readonly { ProPrice: unknown; dataExtra?: readonly { newExtraPrice?: unknown }[]; totalExtra?: unknown }[], expected: number): boolean {
   const values: unknown[] = []
   for (const line of lines) {
@@ -139,7 +160,26 @@ export function auditPayloadSubtotal(lines: readonly { ProPrice: unknown; dataEx
   return total !== null && total === settledMoneyCents(expected)
 }
 
-/** Safe support snapshot: no product/customer/store IDs, names, cookies or tokens. */
+/**
+ * Safe support snapshot: no product/customer/store IDs, names, cookies or tokens.
+ * @param audit Resultado de la auditoría.
+ * @param checkout Estado del cobro.
+ * @param checkout.kind Clase de medio de pago.
+ * @param checkout.receivedMode Modo de captura del recibido.
+ * @param checkout.subtotal Subtotal.
+ * @param checkout.delivery Domicilio.
+ * @param checkout.total Total.
+ * @param checkout.received Importe recibido.
+ * @param checkout.change Cambio.
+ * @param checkout.missing Faltante.
+ * @param checkout.canSubmit Permite enviar.
+ * @param checkout.amountsValid Los importes son válidos.
+ * @param discountType Tipo de descuento.
+ * @param discountPercent Porcentaje de descuento.
+ * @param discountAmount Importe del descuento.
+ * @param payloadMatches El envío coincide con el carrito.
+ * @returns Datos de diagnóstico sin información identificable.
+ */
 export function buildCartIntegrityDebug(audit: CartIntegrity, checkout: {
   kind: string; receivedMode?: string; subtotal: number; delivery: number; total: number;
   received: number | null; change: number; missing: number; canSubmit: boolean; amountsValid: boolean;

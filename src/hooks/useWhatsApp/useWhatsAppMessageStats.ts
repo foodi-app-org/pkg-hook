@@ -1,7 +1,7 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 
 import {
   whatsappService,
@@ -32,6 +32,11 @@ interface UseWhatsAppMessageStatsOptions {
   sendNotification?: SendNotification
 }
 
+/**
+ * Indica si el valor es un objeto simple.
+ * @param value Valor recibido.
+ * @returns `true` si es un objeto.
+ */
 function isRecord(
   value: unknown,
 ): value is Record<string, unknown> {
@@ -42,6 +47,11 @@ function isRecord(
   )
 }
 
+/**
+ * Indica si el valor contiene las estadísticas de mensajes.
+ * @param value Valor recibido.
+ * @returns `true` si tiene los tres contadores.
+ */
 function isWhatsAppMessageStats(
   value: unknown,
 ): value is WhatsAppMessageStats {
@@ -54,6 +64,11 @@ function isWhatsAppMessageStats(
   )
 }
 
+/**
+ * Estadísticas de mensajes en tiempo real.
+ * @param options Opciones del hook.
+ * @returns Estadísticas y estado de la consulta.
+ */
 export function useWhatsAppMessageStats(
   options?: UseWhatsAppMessageStatsOptions,
 ) {
@@ -81,6 +96,11 @@ export function useWhatsAppMessageStats(
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
 
+    /**
+     * Avisa de mensajes nuevos.
+     * @param direction Entrantes o salientes.
+     * @param count Cantidad de mensajes nuevos.
+     */
     function notifyMessageActivity(
       direction: 'incoming' | 'outgoing',
       count: number,
@@ -103,6 +123,9 @@ export function useWhatsAppMessageStats(
       })
     }
 
+    /**
+     * Abre el WebSocket y reintenta si falla.
+     */
     function connect() {
       if (stopped) return
 

@@ -13,6 +13,23 @@ export const AUTHORIZATION_REFERENCE_KINDS = ['CARD', 'BANK_TRANSFER']
 export type PendingMarker = PaymentAttempt | { reference: string; legacy: true }
 const ZERO = BigInt(0)
 const present = <T>(value: T | null | undefined): value is T => value !== null && value !== undefined
+/**
+ * Valida y congela los datos de un intento de pago.
+ * @param input Datos del pago.
+ * @param input.reference Referencia de la venta.
+ * @param input.storeId Comercio.
+ * @param input.actorId Quien cobra.
+ * @param input.sessionId Sesión de caja.
+ * @param input.payId Medio de pago.
+ * @param input.kind Clase de medio de pago.
+ * @param input.total Total de la venta.
+ * @param input.received Importe recibido.
+ * @param input.change Cambio.
+ * @param input.pendingOrderId Orden pendiente que se cobra.
+ * @param input.payable Efectivo a cobrar tras el redondeo.
+ * @param input.authorizationReference Referencia de autorización.
+ * @returns Intento de pago.
+ */
 export function buildPaymentAttempt(input: {
   reference: string; storeId: string; actorId: string; sessionId: string; payId: string; kind: string
   total: unknown; received: unknown; change: unknown; pendingOrderId?: string | null
@@ -40,6 +57,11 @@ export function buildPaymentAttempt(input: {
   if (authorization.length > 100) throw new Error('La referencia de autorización es demasiado larga')
   return { reference, storeId, actorId, sessionId, payId, kind, amountMinor: total.toString(), tenderedMinor: received?.toString() ?? null, changeMinor: change?.toString() ?? null, pendingOrderId: input.pendingOrderId ?? null, ...(payable !== total ? { settlementMinor: payable.toString() } : {}), ...(authorization ? { authorizationReference: authorization } : {}) }
 }
+/**
+ * Variables de pago para registrar la venta.
+ * @param attempt Intento de pago.
+ * @returns Variables de la mutación.
+ */
 export function paymentVariables(attempt: PaymentAttempt) {
   return { cashSessionId: attempt.sessionId, paymentInput: {
     methodId: attempt.payId, amountApplied: formatMinor(BigInt(attempt.amountMinor)),
@@ -52,6 +74,12 @@ export function paymentVariables(attempt: PaymentAttempt) {
     ...(present(attempt.authorizationReference) ? { authorizationReference: attempt.authorizationReference } : {})
   }}
 }
+/**
+ * Lee el intento de pago guardado y descarta el que no corresponde.
+ * @param raw Marcador guardado.
+ * @param storeId Comercio activo.
+ * @returns Marcador pendiente o `null`.
+ */
 export function readMarker(raw: string | null, storeId: string): PendingMarker | null {
   if (raw === null || raw === undefined) return null
   if (/^T-[A-Za-z0-9-]+$/.test(raw)) return { reference: raw, legacy: true }
@@ -69,6 +97,11 @@ export function readMarker(raw: string | null, storeId: string): PendingMarker |
   for (const v of [m.amountMinor,m.tenderedMinor,m.changeMinor,m.settlementMinor ?? null]) if (v!==null) moneyNumber(BigInt(v))
   return m
 }
+/**
+ * Lanza un error si el pago del servidor no coincide con el intento.
+ * @param marker Intento pendiente.
+ * @param rows Pagos devueltos por el servidor.
+ */
 export function assertPaymentEvidence(marker: PendingMarker, rows: unknown): void {
   if (!Array.isArray(rows) || rows.length !== 1) throw new Error('No existe un único pago verificable para esta referencia. No registres otra venta.')
   const p = rows[0]
@@ -76,6 +109,13 @@ export function assertPaymentEvidence(marker: PendingMarker, rows: unknown): voi
   if ('legacy' in marker) throw new Error('El intento anterior no contiene datos suficientes para comprobar que es el mismo cobro. Consulta la venta y solicita revisión administrativa.')
   if (p.sessionId !== marker.sessionId || p.payId !== marker.payId || p.paymentKind !== marker.kind || p.amountAppliedMinor !== marker.amountMinor || p.settlementAmountMinor !== (marker.settlementMinor ?? marker.amountMinor) || p.roundingDeltaMinor !== (BigInt(marker.settlementMinor ?? marker.amountMinor) - BigInt(marker.amountMinor)).toString() || p.cashTenderedMinor !== marker.tenderedMinor || p.cashChangeMinor !== marker.changeMinor) throw new Error('La evidencia no coincide con el intento original. Requiere revisión administrativa.')
 }
+/**
+ * Clasifica la respuesta al registrar una venta.
+ * @param response Respuesta de la mutación.
+ * @param reference Referencia enviada.
+ * @param storeId Comercio esperado.
+ * @returns Resultado confirmado, rechazado o desconocido.
+ */
 export function classifySaleResponse(response: any, reference: string, storeId?: string): 'CONFIRMED'|'REJECTED'|'UNKNOWN' {
   const sale = response?.data?.registerSalesStore
   if (sale?.success === true && sale.data?.pCodeRef === reference && (!storeId || sale.data?.idStore === storeId)) return 'CONFIRMED'

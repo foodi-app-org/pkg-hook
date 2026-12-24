@@ -17,7 +17,7 @@ type ResultItem = {
   Year: number | string
   totalProductsPrice: number
 }
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+ 
 export const useChartData = (_: { year?: number }) => {
   const { data, loading } = useQuery(GET_ALL_SALES, {
     fetchPolicy: 'cache-and-network',
@@ -47,7 +47,7 @@ export const useChartData = (_: { year?: number }) => {
 
     // Prefer the discount-aware net income; fall back to the gross total for
     // legacy rows that predate the netTotal column.
-    const income = value?.netTotal != null ? Number(value.netTotal) : Number(value.totalProductsPrice ?? 0)
+    const income = (value?.netTotal !== null && value?.netTotal !== undefined) ? Number(value.netTotal) : Number(value.totalProductsPrice ?? 0)
     sumByMonth[key].totalProductsPrice += Number.isFinite(income) ? income : 0
   })
 

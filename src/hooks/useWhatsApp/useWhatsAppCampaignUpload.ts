@@ -8,6 +8,10 @@ import {
 import { whatsappKeys } from './useWhatsApp'
 
 
+/**
+ * Carga del Excel de una campaña de WhatsApp.
+ * @returns Mutación de React Query.
+ */
 export function useUploadWhatsAppCampaign() {
   const queryClient = useQueryClient()
 

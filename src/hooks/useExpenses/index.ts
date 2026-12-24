@@ -137,7 +137,14 @@ export const useExpenseMutations = () => {
     payExpense: async (idempotencyKey: string, expenseId: string, input: ExpensePaymentInput) => (await pay({ variables: { idempotencyKey, expenseId, input: {
       amount: input.amount, method: input.method, sessionId: input.sessionId ?? null, reference: input.reference ?? null
     } } })).data?.payExpense as ExpenseResult,
-    /** `returnSessionId`: caja abierta de quien anula cuando la original ya se cerró. `paymentId`: anula solo ese pago del gasto a crédito. */
+    /**
+     * `returnSessionId`: caja abierta de quien anula cuando la original ya se cerró. `paymentId`: anula solo ese pago del gasto a crédito.
+     * @param id Gasto que se anula.
+     * @param reason Motivo de la anulación.
+     * @param returnSessionId Caja abierta que recibe la devolución.
+     * @param paymentId Pago concreto que se anula.
+     * @returns Resultado de la anulación.
+     */
     voidExpense: async (id: string, reason: string, returnSessionId?: string | null, paymentId?: string | null) => (await voidOne({ variables: { id, reason, returnSessionId: returnSessionId ?? null, paymentId: paymentId ?? null } })).data?.voidExpense as ExpenseResult,
     saving: registerState.loading || payState.loading || voidState.loading
   }

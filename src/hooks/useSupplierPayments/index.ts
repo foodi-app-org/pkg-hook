@@ -333,7 +333,15 @@ export const useSupplierPaymentMutations = () => {
     } } }), 'paySupplier'),
     applySupplierAdvance: async (paymentId: string, applications: Array<{ invoiceId: string, amount: string }>, idempotencyKey?: string) =>
       settlePayment(await apply({ variables: { paymentId, applications, idempotencyKey } }), 'applySupplierAdvance'),
-    /** `returnSessionId`: caja abierta de quien anula cuando la del pago ya se cerró. `advanceBatch`: deshace solo ese anticipo aplicado. */
+    /**
+     * `returnSessionId`: caja abierta de quien anula cuando la del pago ya se cerró. `advanceBatch`: deshace solo ese anticipo aplicado.
+     * @param id Pago que se anula.
+     * @param reason Motivo de la anulación.
+     * @param options Opciones de la anulación.
+     * @param options.returnSessionId Caja abierta de quien anula.
+     * @param options.advanceBatch Anticipo aplicado que se deshace.
+     * @returns Resultado de la anulación.
+     */
     voidSupplierPayment: async (id: string, reason: string, options: { returnSessionId?: string | null, advanceBatch?: string | null } = {}) =>
       settlePayment(await voidPayment({ variables: { id, reason, returnSessionId: options.returnSessionId ?? null, advanceBatch: options.advanceBatch ?? null } }), 'voidSupplierPayment'),
     saving: payState.loading || applyState.loading || voidState.loading

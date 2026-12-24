@@ -70,7 +70,12 @@ export const useTableSessionHistory = ({ tableId, limit = 20, skip = false }: { 
 
 export interface TableAssignee { userId: string; name: string | null }
 
-/** Candidates to take over a tab. Skip it when the user cannot reassign (the backend denies the query). */
+/**
+ * Candidates to take over a tab. Skip it when the user cannot reassign (the backend denies the query).
+ * @param root0 Opciones de la consulta.
+ * @param root0.skip Omite la consulta.
+ * @returns Candidatos y estado de la consulta.
+ */
 export const useTableSessionAssignees = ({ skip = false }: { skip?: boolean } = {}) => {
   const { data, loading, error, refetch } = useQuery<{ tableSessionAssignees: TableAssignee[] }>(TABLE_SESSION_ASSIGNEES, {
     skip,

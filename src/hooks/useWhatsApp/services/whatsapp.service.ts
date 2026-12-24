@@ -76,10 +76,20 @@ type ApiErrorBody = {
   message?: string
 }
 
+/**
+ * Indica si el valor es un objeto simple.
+ * @param value Valor recibido.
+ * @returns `true` si es un objeto.
+ */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * Lee el cuerpo de la respuesta según su tipo.
+ * @param response Respuesta HTTP.
+ * @returns Contenido de la respuesta.
+ */
 async function readResponseBody(response: Response): Promise<unknown> {
   const contentType = response.headers.get('content-type') ?? ''
 
@@ -90,6 +100,12 @@ async function readResponseBody(response: Response): Promise<unknown> {
   return response.text().catch(() => '')
 }
 
+/**
+ * Petición al servicio de WhatsApp.
+ * @param endpoint Ruta del servicio.
+ * @param options Opciones de `fetch`.
+ * @returns Respuesta del servicio.
+ */
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const isFormData =
     typeof FormData !== 'undefined' && options.body instanceof FormData

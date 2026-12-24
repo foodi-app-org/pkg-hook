@@ -39,10 +39,20 @@ export const whatsappKeys = {
   status: () => [...whatsappKeys.all, 'status'] as const,
 }
 
+/**
+ * Indica si el valor es un objeto simple.
+ * @param value Valor recibido.
+ * @returns `true` si es un objeto.
+ */
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * Extrae los datos útiles de la respuesta de WhatsApp.
+ * @param response Respuesta del servicio.
+ * @returns Datos de WhatsApp.
+ */
 function unwrapApiPayload(response: unknown): UnknownRecord {
   if (!isRecord(response)) {
     throw new Error('El servidor de WhatsApp devolvió una respuesta inválida.')
@@ -60,20 +70,38 @@ function unwrapApiPayload(response: unknown): UnknownRecord {
   return response
 }
 
+/**
+ * Normaliza el estado de la sesión.
+ * @param value Estado recibido.
+ * @returns Estado en minúsculas, o `unknown`.
+ */
 function normalizeStatus(value?: string): string {
   return value?.trim().toLowerCase() ?? 'unknown'
 }
 
-/** Estados terminales de QR: dejan de generar solicitudes periódicas. */
+/**
+ * Estados terminales de QR: dejan de generar solicitudes periódicas.
+ * @param value Estado de la sesión.
+ * @returns `true` si la sesión está establecida.
+ */
 export function isSessionEstablishedStatus(value?: string): boolean {
   return ['authenticated', 'ready', 'connected'].includes(normalizeStatus(value))
 }
 
-/** Solo ready/connected permiten enviar mensajes. */
+/**
+ * Solo ready/connected permiten enviar mensajes.
+ * @param value Estado de la sesión.
+ * @returns `true` si se pueden enviar mensajes.
+ */
 export function isReadyStatus(value?: string): boolean {
   return ['ready', 'connected'].includes(normalizeStatus(value))
 }
 
+/**
+ * Indica si el estado corresponde a una sesión activa.
+ * @param status Estado de WhatsApp.
+ * @returns `true` si hay sesión.
+ */
 export function statusHasSession(status?: WhatsAppStatusResponse): boolean {
   if (!status) return false
 
@@ -88,6 +116,11 @@ export function statusHasSession(status?: WhatsAppStatusResponse): boolean {
   return status.connected === true
 }
 
+/**
+ * Detecta el tipo de imagen por su contenido.
+ * @param base64 Imagen en base64.
+ * @returns Tipo MIME, si se reconoce.
+ */
 function getImageMimeType(base64: string): string | undefined {
   if (base64.startsWith('iVBORw0KGgo')) return 'image/png'
   if (base64.startsWith('/9j/')) return 'image/jpeg'
@@ -97,6 +130,12 @@ function getImageMimeType(base64: string): string | undefined {
   return undefined
 }
 
+/**
+ * Convierte el valor en una fuente de imagen utilizable.
+ * @param value Data URL, URL o base64.
+ * @param allowHttpUrl Admite URL HTTP.
+ * @returns Fuente de la imagen, si es válida.
+ */
 function resolveImageSource(value: string, allowHttpUrl = false): string | undefined {
   if (/^data:image\//i.test(value)) return value
   if (allowHttpUrl && /^https?:\/\//i.test(value)) return value
@@ -105,6 +144,11 @@ function resolveImageSource(value: string, allowHttpUrl = false): string | undef
   return mimeType ? `data:${mimeType};base64,${value}` : undefined
 }
 
+/**
+ * Normaliza la respuesta del código QR.
+ * @param response Respuesta del servicio.
+ * @returns QR normalizado.
+ */
 async function normalizeWhatsAppQR(response: unknown): Promise<WhatsAppQRResponse> {
   const payload = unwrapApiPayload(response)
   const qr = typeof payload.qr === 'string' ? payload.qr.trim() : ''
@@ -149,6 +193,10 @@ async function normalizeWhatsAppQR(response: unknown): Promise<WhatsAppQRRespons
   }
 }
 
+/**
+ * Consulta el estado de WhatsApp y lo normaliza.
+ * @returns Estado normalizado.
+ */
 async function getNormalizedWhatsAppStatus(): Promise<WhatsAppStatusResponse> {
   const payload = unwrapApiPayload(await whatsappService.getStatus())
   const status = normalizeStatus(typeof payload.status === 'string' ? payload.status : undefined)
@@ -168,6 +216,11 @@ async function getNormalizedWhatsAppStatus(): Promise<WhatsAppStatusResponse> {
   return { ...payload, status, connected }
 }
 
+/**
+ * Consulta periódica del estado de WhatsApp.
+ * @param options Opciones de la consulta.
+ * @returns Consulta de React Query.
+ */
 export function useWhatsAppStatus(options: UseWhatsAppStatusOptions = {}) {
   return useQuery<WhatsAppStatusResponse>({
     queryKey: whatsappKeys.status(),
@@ -180,6 +233,11 @@ export function useWhatsAppStatus(options: UseWhatsAppStatusOptions = {}) {
   })
 }
 
+/**
+ * Consulta del código QR mientras no haya sesión.
+ * @param options Opciones de la consulta.
+ * @returns Consulta de React Query.
+ */
 export function useWhatsAppQR(options: UseWhatsAppQROptions = {}) {
   const queryClient = useQueryClient()
   // La consulta comparte la misma queryKey; React Query deduplica las peticiones.
@@ -259,10 +317,18 @@ export function useWhatsAppQR(options: UseWhatsAppQROptions = {}) {
   })
 }
 
+/**
+ * Envío de un mensaje de WhatsApp.
+ * @returns Mutación de React Query.
+ */
 export function useSendWhatsAppMessage() {
   return useMutation({ mutationFn: whatsappService.sendMessage })
 }
 
+/**
+ * Envío de una campaña de WhatsApp.
+ * @returns Mutación de React Query.
+ */
 export function useSendWhatsAppCampaign() {
   return useMutation({ mutationFn: whatsappService.sendCampaign })
 }
@@ -298,7 +364,10 @@ export function useLogoutWhatsAppSession() {
   })
 }
 
-/** Refresca primero el estado y solo reabre el ciclo de QR si sigue desconectado. */
+/**
+ * Refresca primero el estado y solo reabre el ciclo de QR si sigue desconectado.
+ * @returns Función que refresca la conexión.
+ */
 export function useRefreshWhatsApp() {
   const queryClient = useQueryClient()
 

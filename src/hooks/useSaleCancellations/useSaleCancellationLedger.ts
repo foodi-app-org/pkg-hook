@@ -1,10 +1,18 @@
 'use client'
 
 import { useQuery } from '@apollo/client'
+
 import { GET_SALE_CANCELLATION_LEDGER } from './queries'
+
 import type { SaleCancellationLedger, UseSaleCancellationLedgerOptions } from './types'
 
-/** Only confirmed refunds REGISTERED as cancellations appear in this ledger. */
+/**
+ * Only confirmed refunds REGISTERED as cancellations appear in this ledger.
+ * @param from Inicio del rango.
+ * @param to Fin del rango.
+ * @param options Opciones de la consulta.
+ * @returns Movimientos y estado de la consulta.
+ */
 export function useSaleCancellationLedger(
   from: string,
   to: string,

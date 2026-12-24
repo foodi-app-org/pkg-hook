@@ -1,6 +1,7 @@
 /**
  * Normalizes text for a predictable, case- and accent-insensitive search.
  * @param value
+ * @returns Texto normalizado para comparar.
  */
 const normalizeSearchText = (value: unknown): string => {
   return String(value ?? '')
@@ -30,6 +31,7 @@ type SearchableCategory<TProduct extends SearchableProduct = SearchableProduct> 
  * @param data
  * @param productName
  * @param _similarityThreshold
+ * @returns Categorías con coincidencias.
  */
 export const getCategoriesWithProduct = <
   TCategory extends SearchableCategory

@@ -4,11 +4,22 @@ import { parseConfigurationChange, publishConfigurationChanged, subscribeConfigu
 class FakeChannel {
   static open: FakeChannel[] = []
   onmessage: ((event: { data: unknown }) => void) | null = null
+  /**
+   * Abre un canal simulado.
+   * @param name Nombre del canal.
+   */
   constructor (readonly name: string) { FakeChannel.open.push(this) }
+  /**
+   * Entrega el mensaje a los demás canales del mismo nombre.
+   * @param data Mensaje enviado.
+   */
   postMessage (data: unknown): void {
     for (const other of FakeChannel.open) if (other !== this && other.name === this.name) other.onmessage?.({ data })
   }
 
+  /**
+   * Cierra el canal simulado.
+   */
   close (): void { FakeChannel.open = FakeChannel.open.filter(channel => channel !== this) }
 }
 

@@ -1,5 +1,5 @@
-import type { SendNotificationFn } from 'typesdefs'
 import type { SaleRefundView, RefundSettlementLedger } from '../useSaleRefunds'
+import type { SendNotificationFn } from 'typesdefs'
 
 /** All monetary fields in centésimas COP, represented as decimal strings. */
 export type CancellationMinor = string

@@ -292,7 +292,13 @@ export const usePurchaseOrderMutations = () => {
   return {
     createPurchaseOrder: async (idempotencyKey: string, input: PurchaseOrderInput) =>
       (await create({ variables: { idempotencyKey, input: toPurchaseOrderInput(input) } })).data?.createPurchaseOrder as OrderResult,
-    /** `expectedUpdatedAt`: versión que vio quien edita; si otra persona la cambió, el servidor responde PURCHASE_ORDER_CHANGED. */
+    /**
+     * `expectedUpdatedAt`: versión que vio quien edita; si otra persona la cambió, el servidor responde PURCHASE_ORDER_CHANGED.
+     * @param id Orden de compra.
+     * @param input Datos nuevos.
+     * @param expectedUpdatedAt Versión que vio quien edita.
+     * @returns Resultado de la actualización.
+     */
     updatePurchaseOrder: async (id: string, input: PurchaseOrderInput, expectedUpdatedAt?: string | null) =>
       (await update({ variables: { id, input: toPurchaseOrderInput(input), expectedUpdatedAt } })).data?.updatePurchaseOrder as OrderResult,
     approvePurchaseOrder: async (id: string, expectedUpdatedAt?: string | null) => (await approve({ variables: { id, expectedUpdatedAt } })).data?.approvePurchaseOrder as OrderResult,

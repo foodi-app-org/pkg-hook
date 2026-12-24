@@ -1,4 +1,3 @@
-import { publishConfigurationChanged } from './helper/configuration-broadcast'
 import { useMutation } from '@apollo/client'
 import { useCallback } from 'react'
 
@@ -8,6 +7,7 @@ import {
 import {
   GET_CONFIGURATION
 } from './graphql/queries'
+import { publishConfigurationChanged } from './helper/configuration-broadcast'
 import { ConfigurationIdentity } from './types/configuration.types'
 
 

@@ -186,6 +186,7 @@ export const useEmployeeInvitations = (eId?: string | null, skip = false) => {
 /**
  * Employee administration mutations. Errors are thrown so the caller can
  * show the backend message (permissions, assignment rules, sender status).
+ * @returns Acciones de administración de empleados.
  */
 export const useEmployeeActions = () => {
   // errorPolicy none: Apollo throws the backend error instead of resolving data: null.
@@ -228,7 +229,11 @@ export const useEmployeeActions = () => {
     suspend: async (eIds: string[]) => (await suspendMutation({ variables: { eIds } })).data.suspendEmployees,
     reactivate: async (eIds: string[]) => (await reactivateMutation({ variables: { eIds } })).data.reactivateEmployees,
     remove: async (eIds: string[]) => (await removeMutation({ variables: { eIds } })).data.removeEmployees,
-    /** Owner only: clears the employee's retry counters. */
+    /**
+     * Owner only: clears the employee's retry counters.
+     * @param eId Identificador del empleado.
+     * @returns Resultado del desbloqueo.
+     */
     unlockAccess: async (eId: string) => {
       const { data, errors } = await unlockMutation({ variables: { eId } })
       if (!data?.unlockEmployeeAccess) throw new Error(errors?.[0]?.message ?? 'No fue posible desbloquear el acceso.')

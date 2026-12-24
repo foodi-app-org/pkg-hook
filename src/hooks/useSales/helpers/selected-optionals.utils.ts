@@ -35,24 +35,24 @@ export const restoreOptionalSelection = <T extends SelectableOptionalGroup>(
 ): T[] => {
   const selectedByGroup = new Map<string, Set<string>>()
   for (const group of filterSelectedOptionals(saved)) {
-    if (group.opExPid == null) continue
+    if (group.opExPid === null || group.opExPid === undefined) continue
     const key = String(group.opExPid)
     const ids = selectedByGroup.get(key) ?? new Set<string>()
     for (const sub of group.ExtProductFoodsSubOptionalAll ?? []) {
-      if (sub?.opSubExPid != null) ids.add(String(sub.opSubExPid))
+      if (sub?.opSubExPid !== null && sub?.opSubExPid !== undefined) ids.add(String(sub.opSubExPid))
     }
     selectedByGroup.set(key, ids)
   }
 
   return (catalogue ?? []).map(group => {
-    const checked = group.opExPid == null ? undefined : selectedByGroup.get(String(group.opExPid))
+    const checked = (group.opExPid === null || group.opExPid === undefined) ? undefined : selectedByGroup.get(String(group.opExPid))
     return {
       ...group,
       ExtProductFoodsSubOptionalAll: (group.ExtProductFoodsSubOptionalAll ?? [])
-        .filter(sub => sub != null)
+        .filter(sub => sub !== null && sub !== undefined)
         .map(sub => ({
           ...sub,
-          check: sub?.opSubExPid != null && Boolean(checked?.has(String(sub.opSubExPid)))
+          check: (sub?.opSubExPid !== null && sub?.opSubExPid !== undefined) && Boolean(checked?.has(String(sub.opSubExPid)))
         }))
     }
   })
@@ -63,11 +63,11 @@ export const toggleOptionalSelection = <T extends SelectableOptionalGroup>(
   groupCode: string | number,
   subId: string | number
 ): T[] => {
-  const index = groups.findIndex(group => group.code != null && String(group.code) === String(groupCode))
+  const index = groups.findIndex(group => (group.code !== null && group.code !== undefined) && String(group.code) === String(groupCode))
   if (index === -1) return groups
   const group = groups[index]
   const subs = group.ExtProductFoodsSubOptionalAll ?? []
-  const subIndex = subs.findIndex(sub => sub?.opSubExPid != null && String(sub.opSubExPid) === String(subId))
+  const subIndex = subs.findIndex(sub => (sub?.opSubExPid !== null && sub?.opSubExPid !== undefined) && String(sub.opSubExPid) === String(subId))
   if (subIndex === -1) return groups
   // Respeta el máximo de la lista (con máximo 1 actúa como radio).
   const { subs: nextSubs, blocked } = toggleWithinRule(group as never, subIndex)

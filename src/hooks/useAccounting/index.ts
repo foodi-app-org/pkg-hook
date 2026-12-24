@@ -1,7 +1,8 @@
-import { useCallback, useState } from 'react'
 import { useMutation, useQuery } from '@apollo/client'
+import { useCallback, useState } from 'react'
 
 import * as Q from './queries'
+
 import type {
   AccountingAccount, AccountingRange, GeneralLedger, JournalEntry, TrialBalance
 } from './types'
@@ -18,7 +19,10 @@ const options = { fetchPolicy: 'cache-and-network' as const, notifyOnNetworkStat
 export const useAccountingAccounts = (enabled = true) =>
   useQuery<{ accountingAccounts: AccountingAccount[] }>(Q.ACCOUNTING_ACCOUNTS, { ...options, skip: !enabled })
 
-/** R7.10: edita el mapeo concepto → cuenta; devuelve el plan de cuentas actualizado. */
+/**
+ * R7.10: edita el mapeo concepto → cuenta; devuelve el plan de cuentas actualizado.
+ * @returns Mutación de Apollo y su estado.
+ */
 export const useUpdateAccountingMapping = () =>
   useMutation<{ updateAccountingMapping: AccountingAccount[] }, { input: { concept: string, accountId: string, reason: string, expectedAccountId?: string } }>(
     Q.UPDATE_ACCOUNTING_MAPPING, { refetchQueries: [{ query: Q.ACCOUNTING_ACCOUNTS }] })
@@ -39,6 +43,9 @@ const PAGE = 50
 /**
  * Journal (libro diario), newest first, with cursor pagination by entry number.
  * `loadMore` appends the next page; `hasMore` is false once a short page arrives.
+ * @param range Rango contable consultado.
+ * @param enabled Activa la consulta.
+ * @returns Asientos, paginación y estado de la consulta.
  */
 export function useJournalEntries (range: AccountingRange, enabled = true) {
   const [hasMore, setHasMore] = useState(true)

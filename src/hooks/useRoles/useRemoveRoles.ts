@@ -14,6 +14,7 @@ import type {
  * @param root0
  * @param root0.sendNotification
  * @param root0.notifySuccess
+ * @returns Función para quitar roles y su estado.
  */
 export const useRemoveRoles = ({
   sendNotification,

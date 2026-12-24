@@ -1,8 +1,11 @@
-import React from 'react'
 import { MockedProvider } from '@apollo/client/testing'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { usePaginatedCategories } from './index'
+import React from 'react'
+
 import { GET_PAGINATED_CATEGORY_PRODUCTS } from './queries'
+
+import { usePaginatedCategories } from './index'
+
 
 describe('usePaginatedCategories', () => {
   const mock = {
@@ -24,7 +27,7 @@ describe('usePaginatedCategories', () => {
     }
   }
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <MockedProvider mocks={[mock]} addTypename>{children}</MockedProvider>
+    <MockedProvider mocks={[mock]} addTypename={true}>{children}</MockedProvider>
   )
 
   it('loads inactive categories when pState=0', async () => {

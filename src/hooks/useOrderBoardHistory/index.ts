@@ -99,6 +99,14 @@ export interface UseOrderBoardHistoryOptions {
   pageSize?: number
 }
 
+/**
+ * Historial paginado de un pedido en el tablero.
+ * @param root0 Opciones del hook.
+ * @param root0.pCodeRef Referencia del pedido.
+ * @param root0.enabled Activa la consulta.
+ * @param root0.pageSize Registros por página, entre 1 y 50.
+ * @returns Historial, paginación y estado de la consulta.
+ */
 export function useOrderBoardHistory({
   pCodeRef,
   enabled = true,
@@ -166,6 +174,7 @@ export function useOrderBoardHistory({
         }
       })
     } finally {
+      // eslint-disable-next-line require-atomic-updates -- candado en ref: solo lo libera quien lo tomó
       loadingNext.current = false
     }
   }, [code, enabled, page, query, size])

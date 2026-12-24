@@ -5,6 +5,11 @@
 const TEN = BigInt(10)
 const MAX = BigInt(Number.MAX_SAFE_INTEGER)
 type Decimal = { coefficient: bigint; scale: number }
+/**
+ * Descompone un decimal no negativo sin usar coma flotante.
+ * @param value Valor recibido.
+ * @returns Coeficiente y escala, o `null` si no es válido.
+ */
 function decimal(value: unknown): Decimal | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null
   if (typeof value === 'number' && (!Number.isFinite(value) || value < 0)) return null
@@ -17,12 +22,23 @@ function decimal(value: unknown): Decimal | null {
   const scale = fraction.length - exponent
   return { coefficient: BigInt(m[1] + fraction), scale }
 }
+/**
+ * Redondea a entero; la mitad sube.
+ * @param coefficient Coeficiente del decimal.
+ * @param scale Decimales que se eliminan.
+ * @returns Entero redondeado.
+ */
 function quantize(coefficient: bigint, scale: number): bigint {
   if (scale <= 0) return coefficient * TEN ** BigInt(-scale)
   const divisor = TEN ** BigInt(scale)
   const quotient = coefficient / divisor
   return quotient + (coefficient % divisor * BigInt(2) >= divisor ? BigInt(1) : BigInt(0))
 }
+/**
+ * Convierte centavos en número y rechaza la pérdida de precisión.
+ * @param units Importe en centavos.
+ * @returns Centavos o `null` si no son representables.
+ */
 function safeUnits(units: bigint): number | null {
   if (units < BigInt(0) || units > MAX) return null
   const numeric = Number(units)
@@ -52,7 +68,11 @@ export const centsToText = (cents: number): string => {
   return `${raw.slice(0, -2)},${raw.slice(-2)}`
 }
 
-/** Sum already monetary values once at the currency boundary. */
+/**
+ * Sum already monetary values once at the currency boundary.
+ * @param values Importes que se suman.
+ * @returns Centavos o `null` si algún importe no es válido.
+ */
 export function sumMoneyCents(values: readonly unknown[]): number | null {
   let sum = 0
   for (const value of values) {
@@ -66,7 +86,10 @@ export function sumMoneyCents(values: readonly unknown[]): number | null {
 }
 
 /** A settled amount already has at most two significant decimal places.
- * Unlike moneyCents, this never quantizes an inconsistent stored amount. */
+ * Unlike moneyCents, this never quantizes an inconsistent stored amount.
+ * @param value Importe liquidado.
+ * @returns Centavos o `null` si no es exacto.
+ */
 export const settledMoneyCents = (value: unknown): number | null => {
   const d = decimal(value)
   if (!d) return null

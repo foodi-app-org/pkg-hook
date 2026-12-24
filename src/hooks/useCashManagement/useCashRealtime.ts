@@ -1,10 +1,18 @@
 import {useApolloClient} from '@apollo/client'
 import {useEffect,useRef} from 'react'
+
 import {CASH_MANAGEMENT_CHANGED,type CashSignal} from './subscriptions'
+/**
+ * Escucha los cambios de caja y reconecta con espera creciente.
+ * @param storeId Comercio activo.
+ * @param enabled Activa la suscripción.
+ * @param onSignal Se llama con cada evento válido.
+ * @param onLost Se llama al perder la conexión.
+ */
 export function useCashRealtime(storeId:string,enabled:boolean,onSignal:(event:CashSignal)=>void,onLost:(error:Error)=>void){
  const client=useApolloClient();const callbacks=useRef({storeId,enabled,onSignal,onLost});callbacks.current={storeId,enabled,onSignal,onLost}
  useEffect(()=>{
-  if(!enabled||!storeId)return
+  if(!enabled||!storeId)return undefined
   let stopped=false,attempt=0,epoch=0,subscription:{unsubscribe():void}|undefined,timer:ReturnType<typeof setTimeout>|undefined,watchdog:ReturnType<typeof setTimeout>|undefined
   const clear=()=>{if(timer)clearTimeout(timer);if(watchdog)clearTimeout(watchdog)}
   const start=()=>{

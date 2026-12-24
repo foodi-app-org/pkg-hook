@@ -5,6 +5,7 @@ import { useCallback } from 'react'
 
 import { GET_SALE_CANCELLATION } from './queries'
 import { useSaleCancellationActions } from './useSaleCancellationActions'
+
 import type { SaleCancellationView, UseSaleCancellationOptions } from './types'
 
 /**
@@ -12,6 +13,9 @@ import type { SaleCancellationView, UseSaleCancellationOptions } from './types'
  * not overwritten; cancellationStatus is an independent financial projection.
  *
  * Usage: useSaleCancellation(orderCode, { sendNotification })
+ * @param saleReference Referencia de la venta.
+ * @param options Opciones de consulta y notificación.
+ * @returns Estado de la cancelación y sus acciones.
  */
 export function useSaleCancellation(saleReference: string, options: UseSaleCancellationOptions = {}) {
   const reference = saleReference.trim()

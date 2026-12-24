@@ -1,7 +1,8 @@
+import { SalesReducerAction, SalesState } from '../types'
+
 import { quantitySource } from './quantity-source.utils'
 import { recalculateCounter } from './recalculateCounter.utils'
 import { allowedQuantity, saleLimit } from './sellable-stock.utils'
-import { SalesReducerAction, SalesState } from '../types'
 
 import type {
     Product,
@@ -28,6 +29,8 @@ interface ParsedDecimal {
  * 0.1
  * 1e-2
  * "10.25"
+ * @param value Valor decimal.
+ * @returns Partes del decimal o `null` si no es válido.
  */
 function parseDecimal(
     value: string | number
@@ -105,6 +108,8 @@ function parseDecimal(
  * 10.25 -> 1025
  * 10.1  -> 1010
  * 1287.4399999999991 -> 128744
+ * @param value Importe.
+ * @returns Unidades menores o `null` si no es válido.
  */
 export function moneyToMinorUnits(
     value: string | number
@@ -159,6 +164,8 @@ export function moneyToMinorUnits(
  * by the existing Product type.
  *
  * The returned Number is suitable for UI/state values with 2 decimals.
+ * @param value Unidades menores.
+ * @returns Importe como número.
  */
 export function minorUnitsToMoney(
     value: bigint
@@ -168,6 +175,8 @@ export function minorUnitsToMoney(
 
 /**
  * Rounds a monetary value to 2 decimals using HALF_UP rounding.
+ * @param value Importe.
+ * @returns Importe con 2 decimales.
  */
 export function roundMoney(
     value: string | number
@@ -183,6 +192,9 @@ export function roundMoney(
 
 /**
  * Adds two monetary values without floating-point accumulation.
+ * @param first Primer importe.
+ * @param second Segundo importe.
+ * @returns Suma de ambos.
  */
 export function addMoney(
     first: string | number,
@@ -208,6 +220,8 @@ export function addMoney(
 
 /**
  * Sums multiple monetary values using integer minor units.
+ * @param values Importes que se suman.
+ * @returns Suma total.
  */
 export function sumMoney(
     values: Array<string | number | null | undefined>
@@ -246,6 +260,9 @@ export function sumMoney(
  * 10.10 × 3 = 30.30
  * 0.10 × 3 = 0.30
  * 1287.4399999999991 × 1 = 1287.44
+ * @param unitPrice Precio unitario.
+ * @param quantity Cantidad.
+ * @returns Importe de la línea.
  */
 export function multiplyMoney(
     unitPrice: string | number,
@@ -310,6 +327,8 @@ export function multiplyMoney(
 
 /**
  * Extracts the quantity-change payload safely from the reducer action.
+ * @param action Acción del reducer.
+ * @returns Evento de cambio de cantidad.
  */
 function getEventFromAction(
     action: SalesReducerAction
@@ -340,6 +359,8 @@ function getEventFromAction(
 
 /**
  * Normalizes product IDs.
+ * @param id Identificador del producto.
+ * @returns Identificador como texto.
  */
 export function normalizeProductId(
     id: string | number | null | undefined
@@ -358,6 +379,9 @@ export function normalizeProductId(
  * Finds a product exclusively by pId.
  *
  * Never relies on the visual/rendered array index.
+ * @param products Productos donde se busca.
+ * @param id Identificador del producto.
+ * @returns Producto encontrado, si existe.
  */
 export function findProductById(
     products: Product[],
@@ -383,6 +407,8 @@ export function findProductById(
  * An empty input returns null instead of zero.
  * This prevents an input temporarily cleared by the user from
  * automatically deleting the product.
+ * @param value Cantidad ingresada.
+ * @returns Cantidad o `null` si está vacía o no es válida.
  */
 function parseQuantity(
     value: string | number | null | undefined
@@ -415,6 +441,10 @@ function parseQuantity(
     return quantity
 }
 
+/**
+ * Avisa que el producto no tiene existencias.
+ * @param sendNotification Muestra una notificación.
+ */
 function notifyNoStock(
     sendNotification: SendNotificationFn
 ): void {
@@ -425,6 +455,11 @@ function notifyNoStock(
     })
 }
 
+/**
+ * Avisa que el producto se quitó del carrito.
+ * @param sendNotification Muestra una notificación.
+ * @param productName Nombre del producto.
+ */
 function notifyProductRemoved(
     sendNotification: SendNotificationFn,
     productName: string
@@ -436,6 +471,12 @@ function notifyProductRemoved(
     })
 }
 
+/**
+ * Avisa que la cantidad supera las existencias.
+ * @param sendNotification Muestra una notificación.
+ * @param productName Nombre del producto.
+ * @param stock Existencias disponibles.
+ */
 function notifyStockExceeded(
     sendNotification: SendNotificationFn,
     productName: string,
@@ -452,6 +493,11 @@ function notifyStockExceeded(
 
 /**
  * Updates ONLY the product identified by pId.
+ * @param products Productos del carrito.
+ * @param productId Producto que cambia.
+ * @param finalQuantity Cantidad final.
+ * @param unitPrice Precio unitario.
+ * @returns Productos actualizados.
  */
 function updateProductQuantity(
     products: Product[],
@@ -486,6 +532,13 @@ function updateProductQuantity(
     )
 }
 
+/**
+ * Indica si el cambio de cantidad no se puede procesar.
+ * @param event Cambio de cantidad.
+ * @param state Estado del carrito.
+ * @param productsFood Catálogo de productos.
+ * @returns `true` si faltan datos o el producto no está en el carrito.
+ */
 function shouldReturnEarly(
     event: QuantityChangeEvent,
     state: SalesState,
@@ -519,6 +572,13 @@ function shouldReturnEarly(
     )
 }
 
+/**
+ * Detiene el cambio cuando no hay existencias.
+ * @param productExist Producto del catálogo.
+ * @param sendNotification Muestra una notificación.
+ * @param state Estado del carrito.
+ * @returns Estado sin cambios, o `null` para continuar.
+ */
 function handleNoStock(
     productExist: Product,
     sendNotification: SendNotificationFn,
@@ -532,6 +592,16 @@ function handleNoStock(
     return null
 }
 
+/**
+ * Quita el producto cuando la cantidad lo exige.
+ * @param root0 Datos del cambio.
+ * @param root0.value Cantidad ingresada.
+ * @param root0.sendNotification Muestra una notificación.
+ * @param root0.oneProduct Línea del carrito.
+ * @param root0.state Estado del carrito.
+ * @param root0.id Identificador del producto.
+ * @returns Estado actualizado, o `null` para continuar.
+ */
 function handleRemoveProduct({
     value,
     sendNotification,
@@ -574,6 +644,13 @@ function handleRemoveProduct({
     }
 }
 
+/**
+ * Avisa si la cantidad pedida supera las existencias.
+ * @param requestedQuantity Cantidad pedida.
+ * @param productExist Producto del catálogo.
+ * @param sendNotification Muestra una notificación.
+ * @param oneProduct Línea del carrito.
+ */
 function handleStockExceeded(
     requestedQuantity: number,
     productExist: Product,
@@ -601,6 +678,12 @@ function handleStockExceeded(
  * This prevents updates from going to another product when several
  * products are simultaneously being edited, sorted, filtered,
  * virtualized or reordered.
+ * @param state Estado del carrito.
+ * @param action Acción del reducer.
+ * @param productsFood Catálogo con existencias.
+ * @param sendNotification Muestra una notificación.
+ * @param ownReservation Unidades ya reservadas por esta orden.
+ * @returns Estado actualizado.
  */
 export const handleChangeNumber = (
     state: SalesState,

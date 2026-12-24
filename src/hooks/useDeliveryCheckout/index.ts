@@ -1,9 +1,10 @@
 import { useApolloClient, useLazyQuery } from '@apollo/client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { blankDraft, checkoutTotals, makeInput, missingMethodMessage, nextDeliverySelection, numberMoney, resolveDeliveryDraft, type DeliverySelectionAction } from './money'
 import { subscribeDeliveryCatalog } from '../useDeliveryManagement/catalog-events'
+
 import { catalogChanged } from './catalog-sync'
+import { blankDraft, checkoutTotals, makeInput, missingMethodMessage, nextDeliverySelection, numberMoney, resolveDeliveryDraft, type DeliverySelectionAction } from './money'
 import { GET_DELIVERY_METHODS, QUOTE_SALE_DELIVERY, GET_SALE_DELIVERY } from './queries'
 
 import type { DeliveryDraft, DeliveryInput, DeliveryMethod, DeliveryQuote, DeliveryTotals } from './types'
@@ -13,15 +14,21 @@ export { pendingDeliveryValue, restoreNeedsSelection } from './money'
 const errorText = (e: unknown) => e instanceof Error ? e.message : 'No fue posible consultar el domicilio'
 
 
+/**
+ * Métodos de domicilio activos del comercio.
+ * @param storeId Comercio activo.
+ * @param enabled Activa la consulta.
+ * @returns Métodos, estado de la consulta y función para refrescar.
+ */
 export function useDeliveryMethods(storeId: string, enabled=true) {
   const client=useApolloClient(); const [version,setVersion]=useState(0)
   const key=JSON.stringify([storeId,version,enabled])
   const [result,setResult]=useState<{key:string;methods:DeliveryMethod[];error:string}>({key:'',methods:[],error:''})
   // Latest committed values for the silent refresh (it runs outside render).
   const latest=useRef({key,version,result,storeId,enabled}); latest.current={key,version,result,storeId,enabled}
-  useEffect(()=>{ if(!enabled||!storeId)return
+  useEffect(()=>{ if(!enabled||!storeId)return undefined
     // A silent refresh already stored this key's catalog.
-    if(latest.current.result.key===key)return
+    if(latest.current.result.key===key)return undefined
     let live=true
     client.query<{getDeliveryMethods:DeliveryMethod[]}>({query:GET_DELIVERY_METHODS,fetchPolicy:'no-cache',context:{queryDeduplication:false}}).then(r=>{if(live)setResult({key,methods:r.data.getDeliveryMethods.filter(m=>m.active),error:''})}).catch(e=>{if(live)setResult({key,methods:[],error:errorText(e)})})
     return()=>{live=false}
@@ -48,12 +55,18 @@ export function useDeliveryMethods(storeId: string, enabled=true) {
   return {methods:result.key===key?result.methods:[],loading:enabled&&Boolean(storeId)&&result.key!==key,error:result.key===key?result.error:'',refresh:()=>setVersion(n=>n+1),catalogKey:key}
 }
 
+/**
+ * Cotiza el domicilio en el servidor cuando cambian los datos.
+ * @param input Datos del domicilio, o `null` si faltan.
+ * @param key Clave del contexto cotizado.
+ * @returns Cotización vigente, su estado y función para invalidarla.
+ */
 export function useDeliveryQuote(input: DeliveryInput|null, key: string) {
   const client=useApolloClient()
   const [response,setResponse]=useState<{key:string;quote:DeliveryQuote|null;error:string}>({key:'',quote:null,error:''})
   const [retry,setRetry]=useState(0)
   const requestKey=key&&input?JSON.stringify([key,input,retry]):''
-  useEffect(()=>{if(!requestKey)return;let live=true;const currentInput=input!;const timer=setTimeout(()=>{
+  useEffect(()=>{if(!requestKey)return undefined;let live=true;const currentInput=input!;const timer=setTimeout(()=>{
     client.query<{quoteSaleDelivery:DeliveryQuote}>({query:QUOTE_SALE_DELIVERY,variables:{input:currentInput},fetchPolicy:'no-cache',context:{queryDeduplication:false}}).then(r=>{if(!live)return;const q=r.data.quoteSaleDelivery;if(q.methodId!==currentInput.methodId||q.methodRevision!==currentInput.expectedRevision)throw new Error('La modalidad cambió; vuelve a consultar');setResponse({key:requestKey,quote:q,error:''})}).catch(e=>{if(live)setResponse({key:requestKey,quote:null,error:errorText(e)})})
   },250);return()=>{live=false;clearTimeout(timer)}},[client,requestKey])
   const quote=response.key===requestKey&&requestKey?response.quote:null
@@ -68,6 +81,7 @@ export function useDeliveryQuote(input: DeliveryInput|null, key: string) {
  * @param root0.net
  * @param root0.tip propina voluntaria (fuera de la base)
  * @param root0.hasItems
+ * @returns Catálogo, cotización y estado del domicilio en el cobro.
  */
 export function useDeliveryCheckout({storeId,enabled=true,net,hasItems,tip=0}:{storeId:string;enabled?:boolean;net:number;hasItems:boolean;tip?:number}) {
   const catalog=useDeliveryMethods(storeId,enabled)
@@ -97,6 +111,7 @@ export type DeliveryCheckout = ReturnType<typeof useDeliveryCheckout>
 
 /**
  *
+ * @returns Consulta diferida del domicilio de una venta.
  */
 export function useGetSaleDelivery() {
   return useLazyQuery<{getSaleDelivery:(DeliveryQuote & {id:string;saleId:string;saleReference:string;deliveryStatus:string})|null},{saleReference:string}>(GET_SALE_DELIVERY,{fetchPolicy:'no-cache',context:{queryDeduplication:false}})

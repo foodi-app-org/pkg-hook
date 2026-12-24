@@ -1,9 +1,9 @@
 'use client'
 
-import { useUploadWhatsAppCampaign } from 'npm-pkg-hook'
 import { useContext, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 
-import { Context } from '@/context/Context'
+import { useUploadWhatsAppCampaign } from 'npm-pkg-hook'
+
 import {
   createCleanCampaignFile,
   downloadWhatsAppTemplate,
@@ -11,6 +11,8 @@ import {
   type CampaignExcelPreview,
 } from './campaignExcel'
 import styles from './whatsapp-campaign.module.css'
+
+import { Context } from '@/context/Context'
 
 interface WhatsAppCampaignStepperProps {
   isReady: boolean
@@ -22,11 +24,22 @@ type Notice = {
   backgroundColor: 'success' | 'error'
 }
 
+/**
+ * Obtiene un mensaje de error legible.
+ * @param error Error recibido.
+ * @returns Mensaje para mostrar.
+ */
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   return 'Ocurrió un error inesperado. Inténtalo nuevamente.'
 }
 
+/**
+ * Asistente para enviar una campaña de WhatsApp.
+ * @param root0 Propiedades del componente.
+ * @param root0.isReady La sesión permite enviar.
+ * @returns Asistente de campaña.
+ */
 export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignStepperProps) {
   const context = useContext(Context)
   const sendNotification = context?.sendNotification
@@ -194,12 +207,12 @@ export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignSte
 
   return (
     <div className={styles.campaignContainer}>
-      <div className={`${styles.sessionNotice} ${isReady ? styles.sessionNoticeReady : ''}`} role="status" aria-live="polite">
+      <div className={`${styles.sessionNotice} ${isReady ? styles.sessionNoticeReady : ''}`} role={'status'} aria-live={'polite'}>
         <span className={styles.sessionNoticeDot} />
         <span>{isReady ? 'Sesión lista para enviar mensajes' : 'Conecta WhatsApp para habilitar la creación de campañas'}</span>
       </div>
 
-      <div className={styles.stepper} aria-label="Pasos para crear una campaña">
+      <div className={styles.stepper} aria-label={'Pasos para crear una campaña'}>
         <div className={`${styles.step} ${step === 0 ? styles.stepActive : styles.stepComplete}`}>
           <span className={styles.stepNumber}>{step === 0 ? '1' : '✓'}</span>
           <span>Subir archivo Excel</span>
@@ -218,34 +231,34 @@ export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignSte
           </div>
 
           <div className={styles.dropzone}>
-            <span className={styles.fileIcon} aria-hidden="true">XLS</span>
+            <span className={styles.fileIcon} aria-hidden={'true'}>XLS</span>
             <strong>Archivo de destinatarios</strong>
             <p>Usa un archivo .xlsx o .xls con una columna llamada <code>telefono</code>. Incluye el indicativo de país, por ejemplo 573001234567.</p>
             <input
               ref={fileInputRef}
               className={styles.fileInput}
-              id="whatsapp-campaign-excel"
-              type="file"
-              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              id={'whatsapp-campaign-excel'}
+              type={'file'}
+              accept={'.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel'}
               onChange={(event) => void handleFileChange(event)}
               disabled={isBusy}
             />
-            <label className={styles.secondaryButton} htmlFor="whatsapp-campaign-excel">
+            <label className={styles.secondaryButton} htmlFor={'whatsapp-campaign-excel'}>
               {readingFile ? 'Leyendo archivo…' : selectedFile ? 'Cambiar archivo' : 'Seleccionar archivo Excel'}
             </label>
-            <button className={styles.textButton} type="button" onClick={downloadWhatsAppTemplate}>
+            <button className={styles.textButton} type={'button'} onClick={downloadWhatsAppTemplate}>
               Descargar plantilla Excel
             </button>
           </div>
 
           {selectedFile && preview && (
-            <section className={styles.fileSummary} aria-live="polite">
+            <section className={styles.fileSummary} aria-live={'polite'}>
               <div className={styles.fileSummaryHeader}>
                 <div>
                   <strong className={styles.fileName}>{selectedFile.name}</strong>
                   <p className={styles.mutedText}>Archivo leído correctamente</p>
                 </div>
-                <button className={styles.textButton} type="button" onClick={resetCampaign} disabled={isBusy}>
+                <button className={styles.textButton} type={'button'} onClick={resetCampaign} disabled={isBusy}>
                   Quitar archivo
                 </button>
               </div>
@@ -260,7 +273,7 @@ export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignSte
               </div>
 
               {preview.invalidRows.length > 0 && (
-                <div className={styles.validationErrors} role="alert">
+                <div className={styles.validationErrors} role={'alert'}>
                   <strong>Corrige estas filas antes de continuar:</strong>
                   <ul>
                     {preview.invalidRows.slice(0, 8).map((row) => (
@@ -276,7 +289,7 @@ export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignSte
           )}
 
           {!isReady && (
-            <p className={styles.disabledHint} role="status">
+            <p className={styles.disabledHint} role={'status'}>
               WhatsApp aún no está listo. Puedes preparar el Excel, pero necesitarás conectar la sesión para crear la campaña.
             </p>
           )}
@@ -284,25 +297,25 @@ export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignSte
           <div className={styles.stepActions}>
             <button
               className={styles.primaryButton}
-              type="button"
+              type={'button'}
               onClick={handleNext}
               disabled={isBusy || !preview || preview.numbers.length === 0 || preview.invalidRows.length > 0}
             >
-              Siguiente: configurar campaña <span aria-hidden="true">→</span>
+              Siguiente: configurar campaña <span aria-hidden={'true'}>→</span>
             </button>
           </div>
         </div>
       ) : (
         <form className={styles.campaignForm} onSubmit={handleCreateCampaign}>
           {successMessage ? (
-            <div className={styles.successPanel} role="status" aria-live="polite">
-              <span className={styles.successIcon} aria-hidden="true">✓</span>
+            <div className={styles.successPanel} role={'status'} aria-live={'polite'}>
+              <span className={styles.successIcon} aria-hidden={'true'}>✓</span>
               <div>
                 <h3>Campaña creada</h3>
                 <p>{successMessage}</p>
                 <p className={styles.mutedText}>Destinatarios preparados: {validRecipientCount}. El resultado depende de lo que haya confirmado el backend.</p>
               </div>
-              <button type="button" className={styles.primaryButton} onClick={resetCampaign}>Crear otra campaña</button>
+              <button type={'button'} className={styles.primaryButton} onClick={resetCampaign}>Crear otra campaña</button>
             </div>
           ) : (
             <>
@@ -312,28 +325,28 @@ export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignSte
               </div>
 
               <label className={styles.field}>
-                <span>Nombre de la campaña <b aria-hidden="true">*</b></span>
+                <span>Nombre de la campaña <b aria-hidden={'true'}>*</b></span>
                 <input
                   value={campaignName}
                   onChange={(event) => setCampaignName(event.target.value)}
-                  placeholder="Ej. Promoción de octubre"
+                  placeholder={'Ej. Promoción de octubre'}
                   maxLength={100}
-                  required
+                  required={true}
                   disabled={isBusy}
                 />
               </label>
 
               <label className={styles.field}>
                 <span className={styles.labelRow}>
-                  <span>Mensaje <b aria-hidden="true">*</b></span>
+                  <span>Mensaje <b aria-hidden={'true'}>*</b></span>
                   <span className={styles.characterCount}>{message.length} caracteres</span>
                 </span>
                 <textarea
                   value={message}
                   onChange={(event) => setMessage(event.target.value)}
-                  placeholder="¡Hola! Tenemos novedades para ti…"
+                  placeholder={'¡Hola! Tenemos novedades para ti…'}
                   rows={6}
-                  required
+                  required={true}
                   disabled={isBusy}
                 />
               </label>
@@ -346,16 +359,16 @@ export default function WhatsAppCampaignStepper({ isReady }: WhatsAppCampaignSte
 
               {!isReady && <p className={styles.disabledHint}>Conecta WhatsApp y espera el estado “ready” para crear la campaña.</p>}
               {uploadCampaignMutation.isError && (
-                <div className={styles.validationErrors} role="alert">
+                <div className={styles.validationErrors} role={'alert'}>
                   {getErrorMessage(uploadCampaignMutation.error)}
                 </div>
               )}
 
               <div className={styles.stepActions}>
-                <button className={styles.secondaryButton} type="button" onClick={() => setStep(0)} disabled={isBusy}>
+                <button className={styles.secondaryButton} type={'button'} onClick={() => setStep(0)} disabled={isBusy}>
                   ← Volver al Excel
                 </button>
-                <button className={styles.primaryButton} type="submit" disabled={!isReady || isBusy || !campaignName.trim() || !message.trim()}>
+                <button className={styles.primaryButton} type={'submit'} disabled={!isReady || isBusy || !campaignName.trim() || !message.trim()}>
                   {uploadCampaignMutation.isPending ? 'Creando campaña…' : 'Crear campaña'}
                 </button>
               </div>

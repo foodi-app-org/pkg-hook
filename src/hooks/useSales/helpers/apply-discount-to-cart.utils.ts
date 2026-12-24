@@ -12,6 +12,7 @@ type Notify = (notification: { title: string; backgroundColor: 'success' | 'erro
  * Allocate integer cents, preserving the total and stable order on ties.
  * @param bases
  * @param requested
+ * @returns Centavos asignados a cada base.
  */
 export function allocateCents(bases: number[], requested: number): number[] {
   const total = bases.reduce((s, n) => s + n, 0)
@@ -72,6 +73,7 @@ export const getDiscountableSubtotal = (state: { PRODUCT?: unknown } | null | un
  * @param payload
  * @param sendNotification
  * @param lineTaxes impuesto por línea (DSC-3).
+ * @returns Estado con el descuento aplicado.
  */
 export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNotification?: Notify, lineTaxes?: CartLineTaxes) => {
   const type = String(payload?.type ?? TypeDiscount.PERCENT).toUpperCase()
@@ -143,6 +145,7 @@ export const applyDiscountToCart = (state: any, payload: DiscountPayload, sendNo
 /** Repairs old cart / pending-order data only for courtesy lines when no discount is active. * @param lineTaxes impuesto por línea (DSC-3).
  * @param state
  * @param lineTaxes
+ * @returns Estado con el descuento recalculado.
  */
 export const reapplyActiveDiscount = (state: any, lineTaxes?: CartLineTaxes): any => {
   if (!hasPricingSources(state?.PRODUCT)) return state
@@ -153,7 +156,7 @@ export const reapplyActiveDiscount = (state: any, lineTaxes?: CartLineTaxes): an
   const products = Array.isArray(state?.PRODUCT) ? state.PRODUCT.map((p: any) => {
     if (!isCourtesyProduct(p.free)) return p
     const restored = restoreProductPricing(p)
-    if (p.ProPrice !== 0 || Number(p.discountAmount ?? 0) !== 0 || Number(p.discountPercent ?? 0) !== 0 || p.originalProPrice != null || (Array.isArray(p.dataExtra) && p.dataExtra.some((ex: any, i: number) => ex.newExtraPrice !== restored.dataExtra[i].newExtraPrice || ex.originalNewExtraPrice != null))) { changed = true; return restored }
+    if (p.ProPrice !== 0 || Number(p.discountAmount ?? 0) !== 0 || Number(p.discountPercent ?? 0) !== 0 || (p.originalProPrice !== null && p.originalProPrice !== undefined) || (Array.isArray(p.dataExtra) && p.dataExtra.some((ex: any, i: number) => ex.newExtraPrice !== restored.dataExtra[i].newExtraPrice || (ex.originalNewExtraPrice !== null && ex.originalNewExtraPrice !== undefined)))) { changed = true; return restored }
     return p
   }) : []
   return changed ? { ...state, PRODUCT: products } : state
@@ -164,6 +167,7 @@ export const reapplyActiveDiscount = (state: any, lineTaxes?: CartLineTaxes): an
  * All other cart changes retain their existing pricing behavior.
  * @param state
  * @param lineTaxes impuesto por línea (DSC-3).
+ * @returns Estado sin datos de descuento obsoletos.
  */
 export const reconcileUnavailableDiscount = <T extends { PRODUCT?: unknown; discountPercent?: number; discountAmount?: number }>(state: T, lineTaxes?: CartLineTaxes): T => {
   const percent = Number(state.discountPercent ?? 0)

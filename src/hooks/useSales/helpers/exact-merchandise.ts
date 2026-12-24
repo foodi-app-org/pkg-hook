@@ -3,6 +3,12 @@ import { computeCartTotals, formatMinor, minor, type CartTotals, type ReadonlyCa
 type State = { PRODUCT?: unknown; discountType?: unknown; discountPercent?: unknown; discountAmount?: unknown }
 type Audit = { valid: boolean; gross: number; net: number; discount: number; discountable: number }
 
+/**
+ * Calcula los totales exactos de la mercancía y los contrasta con la auditoría.
+ * @param state Estado del carrito.
+ * @param audit Resultado de la auditoría.
+ * @returns Totales, o el problema encontrado.
+ */
 export function exactMerchandise(state: State, audit: Audit): { totals: CartTotals | null; issue: string } {
   try {
     if (!Array.isArray(state.PRODUCT) || !audit.valid) throw new Error('El carrito no es verificable')

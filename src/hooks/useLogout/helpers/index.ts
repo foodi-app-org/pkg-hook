@@ -19,7 +19,7 @@ export const __NEXTAUTH = {
   _lastSync: 0,
   _session: undefined,
   // Mock function to be replaced at runtime
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+   
   _getSession: (_p0?: { event: string }) => Promise.resolve()
 }
 

@@ -1,4 +1,3 @@
-import { publishConfigurationChanged } from './helper/configuration-broadcast'
 import { useMutation } from '@apollo/client'
 import { useCallback } from 'react'
 
@@ -6,6 +5,7 @@ import { useCallback } from 'react'
 import {
   UPSERT_CONFIGURATIONS
 } from './graphql/mutations'
+import { publishConfigurationChanged } from './helper/configuration-broadcast'
 import { writeConfigurationCache } from './helper/configuration-cache'
 import { UpsertConfigurationInput } from './types/configuration.types'
 

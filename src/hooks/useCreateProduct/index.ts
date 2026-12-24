@@ -637,6 +637,7 @@ export const useCreateProduct = ({
       const pId = productData?.pId
 
       if (success) {
+        // eslint-disable-next-line require-atomic-updates -- la clave se renueva solo tras confirmar el alta
         createKeyRef.current = null
         setPid(pId ?? null)
         // Asociamos el tag seleccionado al producto recién creado. El tag ya

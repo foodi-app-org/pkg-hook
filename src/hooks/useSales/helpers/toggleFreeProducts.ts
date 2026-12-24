@@ -1,4 +1,5 @@
 import { SalesState } from '../types'
+
 import { resolveBaseLineTotal } from './pricing.utils'
 
 import type { Product } from 'typesdefs'
@@ -21,6 +22,7 @@ import type { Product } from 'typesdefs'
  * @param {SalesState} state - Current reducer state.
  * @param {{ pId: string }} payload - Payload containing pId.
  * @param {Product[]} productsFood - Catalog list used to resolve the unit price.
+ * @param payload.pId Producto que cambia.
  * @returns {SalesState} Updated state.
  */
 export const toggleFreeProducts = (state: SalesState, payload: { pId: string }, productsFood: Product[]) => {

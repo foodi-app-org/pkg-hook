@@ -21,6 +21,12 @@ export const useCashSchemaStatus=(enabled=true)=>useQuery<{cashSchemaStatus:Cash
 export const useCashUnlinkedSales=(sessionId:string,enabled=true)=>useQuery<{getCashUnlinkedSales:CashUnlinkedSales}>(Q.CASH_UNLINKED_SALES,{...options,variables:{sessionId},skip:!enabled||!sessionId,pollInterval:enabled&&sessionId?8000:0})
 const SESSION_QUERIES=[Q.CASH_UNLINKED_SALES,Q.CURRENT_CASH_SESSION,Q.CASH_SESSION,Q.CASH_SESSIONS,Q.PREVIOUS_CASH_FLOAT,Q.CASH_MOVEMENTS,Q.CASH_RECONCILIATION]
 
+/**
+ * Mutación de caja sin caché y con refresco de consultas.
+ * @param document Mutación GraphQL.
+ * @param refetch Consultas que se refrescan.
+ * @returns Mutación de Apollo y su estado.
+ */
 function useCashMutation(document:DocumentNode,refetch:DocumentNode[]){return useMutation(document,{fetchPolicy:'no-cache',refetchQueries:refetch,awaitRefetchQueries:false})}
 export const useSaveCashRegister=()=>useCashMutation(Q.SAVE_REGISTER,[Q.CASH_REGISTERS,...SESSION_QUERIES])
 export const useOpenCashSession=()=>useCashMutation(Q.OPEN_SESSION,SESSION_QUERIES)

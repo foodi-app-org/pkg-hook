@@ -26,7 +26,10 @@ const DEFAULT_API_URL = 'http://localhost:4000'
 const apiUrl = (): string => runtimeBackendBase(process.env.NEXT_PUBLIC_PUSH_API_URL || DEFAULT_API_URL)
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ''
 
-/** Push APIs require a secure context; localhost is considered secure by browsers. */
+/**
+ * Push APIs require a secure context; localhost is considered secure by browsers.
+ * @returns `true` si el navegador admite notificaciones push.
+ */
 export function isPushNotificationSupported(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
   const secureContext = window.isSecureContext || ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)
@@ -39,6 +42,11 @@ export function isPushNotificationSupported(): boolean {
   )
 }
 
+/**
+ * Decodifica la clave pública VAPID.
+ * @param base64String Clave en base64 URL.
+ * @returns Bytes de la clave.
+ */
 export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
   const base64 = `${base64String}${padding}`.replace(/-/g, '+').replace(/_/g, '/')
@@ -52,6 +60,10 @@ export function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return output
 }
 
+/**
+ * Pide permiso para mostrar notificaciones.
+ * @returns Permiso resultante.
+ */
 export async function askUserPermission(): Promise<NotificationPermission> {
   if (typeof Notification === 'undefined') {
     throw new Error('Este navegador no permite mostrar notificaciones.')
@@ -60,6 +72,10 @@ export async function askUserPermission(): Promise<NotificationPermission> {
   return Notification.requestPermission()
 }
 
+/**
+ * Registra el service worker de notificaciones.
+ * @returns Registro del service worker.
+ */
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
   if (!isPushNotificationSupported()) {
     throw new Error('Las notificaciones push no están disponibles en este navegador o contexto.')
@@ -71,6 +87,10 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   })
 }
 
+/**
+ * Lee la suscripción push del navegador.
+ * @returns Suscripción, o `null` si no hay.
+ */
 export async function getUserSubscription(): Promise<PushSubscription | null> {
   if (!isPushNotificationSupported()) return null
 
@@ -78,6 +98,10 @@ export async function getUserSubscription(): Promise<PushSubscription | null> {
   return registration.pushManager.getSubscription()
 }
 
+/**
+ * Crea la suscripción push del navegador.
+ * @returns Suscripción creada.
+ */
 export async function createNotificationSubscription(): Promise<PushSubscription> {
   if (!isPushNotificationSupported()) {
     throw new Error('Las notificaciones push no están disponibles en este navegador.')
@@ -108,7 +132,10 @@ export async function createNotificationSubscription(): Promise<PushSubscription
 
 type BraveNavigator = Navigator & { brave?: { isBrave?: () => Promise<boolean> } }
 
-/** Brave ships with Google's push service (FCM) disabled; Chromium then aborts every subscribe. */
+/**
+ * Brave ships with Google's push service (FCM) disabled; Chromium then aborts every subscribe.
+ * @returns `true` si el navegador es Brave.
+ */
 export async function isBraveBrowser(): Promise<boolean> {
   try {
     const brave = (navigator as BraveNavigator).brave
@@ -124,6 +151,8 @@ export async function isBraveBrowser(): Promise<boolean> {
  *   service (Brave default, FCM blocked by network/VPN/adblock).
  * - InvalidAccessError: malformed NEXT_PUBLIC_VAPID_PUBLIC_KEY.
  * - InvalidStateError: a previous subscription was made with another key.
+ * @param cause Error original de la suscripción.
+ * @returns Error con un mensaje accionable.
  */
 async function toSubscribeError(cause: unknown): Promise<Error> {
   const name = cause instanceof Error || cause instanceof DOMException ? cause.name : ''
@@ -150,6 +179,12 @@ async function toSubscribeError(cause: unknown): Promise<Error> {
   return cause instanceof Error ? cause : new Error(String(cause))
 }
 
+/**
+ * Petición JSON al servidor local.
+ * @param path Ruta del servidor.
+ * @param init Opciones de `fetch`.
+ * @returns Respuesta del servidor.
+ */
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const base = apiUrl()
   if (!base) throw new Error('El servidor local no está disponible.')
@@ -170,15 +205,30 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return await response.json() as T
 }
 
+/**
+ * Petición POST al servidor local.
+ * @param path Ruta del servidor.
+ * @param body Cuerpo que se envía como JSON.
+ * @returns Respuesta del servidor.
+ */
 export function post<T = unknown>(path: string, body: unknown): Promise<T> {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body) })
 }
 
+/**
+ * Petición GET al servidor local.
+ * @param path Ruta del servidor.
+ * @returns Respuesta del servidor.
+ */
 export function get<T = unknown>(path: string): Promise<T> {
   return request<T>(path, { method: 'GET' })
 }
 
-/** Saves/upserts a subscription in the application backend. */
+/**
+ * Saves/upserts a subscription in the application backend.
+ * @param subscription Suscripción del navegador.
+ * @returns Respuesta del servidor.
+ */
 export async function saveSubscriptionOnPushServer(subscription: PushSubscription): Promise<PushSubscriptionResponse> {
   const response = await post<PushSubscriptionResponse>('/subscription2', subscription.toJSON())
 
@@ -189,7 +239,11 @@ export async function saveSubscriptionOnPushServer(subscription: PushSubscriptio
   return response
 }
 
-/** Asks the backend to send a push. The private VAPID key must stay on the backend. */
+/**
+ * Asks the backend to send a push. The private VAPID key must stay on the backend.
+ * @param subscriptionId Suscripción de destino.
+ * @param notification Contenido de la notificación.
+ */
 export async function sendPushNotification(
   subscriptionId: string,
   notification?: NotificationInfo
@@ -213,7 +267,10 @@ export async function sendPushNotification(
   await get(`/subscription/${id}`)
 }
 
-/** Shows a local notification from the current page; this does not send a remote push. */
+/**
+ * Shows a local notification from the current page; this does not send a remote push.
+ * @param info Contenido de la notificación.
+ */
 export async function showLocalNotification(info: NotificationInfo): Promise<void> {
   if (!isPushNotificationSupported()) {
     throw new Error('Este navegador no permite mostrar notificaciones.')

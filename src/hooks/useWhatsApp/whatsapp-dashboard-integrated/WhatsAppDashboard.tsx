@@ -3,6 +3,16 @@
 
 
 import { useQueryClient } from '@tanstack/react-query'
+import {
+
+ Button, Column, getGlobalStyle, Icon, Image, PhoneInput, Text 
+
+} from 'pkg-components'
+import {
+
+  type FormEvent, useContext, useEffect, useRef, useState
+
+} from 'react'
 
 import {
 
@@ -26,21 +36,8 @@ import {
 
 } from 'npm-pkg-hook'
 
-import {
-
- Button, Column, getGlobalStyle, Icon, Image, PhoneInput, Text 
-
-} from 'pkg-components'
-
-import {
-
-  type FormEvent, type ReactNode, useContext, useEffect, useRef, useState
-
-} from 'react'
 
 
-
-import { Context } from '@/context/Context'
 
 
 
@@ -48,58 +45,15 @@ import styles from './styles.module.css'
 import campaignStyles from './whatsapp-campaign.module.css'
 import WhatsAppCampaignStepper from './WhatsAppCampaignStepper'
 
-
-
-type IconName =
-
-  | 'grid'
-
-  | 'link'
-
-  | 'message'
-
-  | 'send'
-
-  | 'refresh'
-
-  | 'check'
-
-  | 'arrow'
-
-  | 'sparkles'
-
-  | 'iconshield'
+import { Context } from '@/context/Context'
 
 
 
-
-
-const iconPaths: Record<IconName, ReactNode> = {
-
-  grid: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
-
-  link: <><path d="M10 13.5a4.5 4.5 0 0 0 6.7.5l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.7 1.7" /><path d="M14 10.5a4.5 4.5 0 0 0-6.7-.5l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.7-1.7" /></>,
-
-  message: <><path d="M21 11.5a8.5 8.5 0 0 1-12.7 7.4L3 20l1.2-5.1A8.5 8.5 0 1 1 21 11.5Z" /><path d="M8 11.5h.01M12 11.5h.01M16 11.5h.01" /></>,
-
-  send: <><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></>,
-
-  refresh: <><path d="M20 7v5h-5" /><path d="M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12" /><path d="M18.4 15a7 7 0 0 1-11.6 2L4 12" /></>,
-
-  check: <path d="m5 12 4 4L19 6" />,
-
-  arrow: <><path d="M7 17 17 7" /><path d="M7 7h10v10" /></>,
-
-  sparkles: <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2Z" /><path d="m19 14 1.1 2.9L23 18l-2.9 1.1L19 22l-1.1-2.9L15 18l2.9-1.1Z" /></>,
-
-  iconshield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
-
-}
-
-
-
-
-
+/**
+ * Normaliza el estado de la sesión.
+ * @param value Estado recibido.
+ * @returns Estado en minúsculas, o `unknown`.
+ */
 function normalizeStatus(value?: string): string {
 
   return value?.trim().toLowerCase() ?? 'unknown'
@@ -108,6 +62,10 @@ function normalizeStatus(value?: string): string {
 
 
 
+/**
+ * Panel de conexión y envío de WhatsApp.
+ * @returns Panel de WhatsApp.
+ */
 export default function WhatsAppDashboard() {
 
   const queryClient = useQueryClient()
@@ -204,6 +162,10 @@ export default function WhatsAppDashboard() {
 
 
 
+  /**
+   * Envía el mensaje del formulario.
+   * @param event Evento de envío.
+   */
   async function handleSendMessage(event: FormEvent<HTMLFormElement>) {
 
     event.preventDefault()
@@ -392,9 +354,7 @@ export default function WhatsAppDashboard() {
 
     queryClient,
 
-    statusQuery.data?.status,
-
-    statusQuery.data?.connected,
+    statusQuery.data,
 
     statusQuery.dataUpdatedAt,
 
@@ -406,6 +366,9 @@ export default function WhatsAppDashboard() {
 
 
 
+  /**
+   * Refresca la conexión de WhatsApp.
+   */
   async function handleRefresh() {
 
     await refreshWhatsApp()
@@ -420,19 +383,19 @@ export default function WhatsAppDashboard() {
 
       <aside className={styles.sidebar}>
 
-        <a href="#overview" className={styles.brand} aria-label="WhatsApp Console, inicio">
+        <a href={'#overview'} className={styles.brand} aria-label={'WhatsApp Console, inicio'}>
 
           <span className={styles.brandMark}>
 
-            <Icon icon='IconWhatsApp' />
+            <Icon icon={'IconWhatsApp'} />
 
           </span>
 
           <Column>
 
-            <Text as='h2' weight='900'><strong>WhatsApp</strong></Text>
+            <Text as={'h2'} weight={'900'}><strong>WhatsApp</strong></Text>
 
-            <Text as='h3' weight='thin' size='sm'>CONSOLE</Text>
+            <Text as={'h3'} weight={'thin'} size={'sm'}>CONSOLE</Text>
 
           </Column>
 
@@ -442,19 +405,19 @@ export default function WhatsAppDashboard() {
 
         <div className={styles.workspace}>
 
-          <span className={styles.workspaceAvatar}><Icon icon="IconShield" size={20} /></span>
+          <span className={styles.workspaceAvatar}><Icon icon={'IconShield'} size={20} /></span>
 
           <Column>
 
-            <Text weight='extrabold'>Mi espacio</Text>
+            <Text weight={'extrabold'}>Mi espacio</Text>
 
             <Text>Panel de mensajería</Text>
 
           </Column>
 
-          <span className={styles.workspaceChevron} aria-hidden="true">
+          <span className={styles.workspaceChevron} aria-hidden={'true'}>
 
-            <Icon icon='IconArrowBottom' size={15} />
+            <Icon icon={'IconArrowBottom'} size={15} />
 
           </span>
 
@@ -462,13 +425,13 @@ export default function WhatsAppDashboard() {
 
 
 
-        <nav className={styles.navigation} aria-label="Navegación principal">
+        <nav className={styles.navigation} aria-label={'Navegación principal'}>
 
           <span className={styles.navSectionTitle}>GENERAL</span>
 
-          <a href="#connection" className={styles.navItem}><Icon icon="IconLink" size={19} /><span>Conexión</span><span className={`${styles.navIndicator} ${isReady ? styles.navIndicatorConnected : ''}`} /></a>
+          <a href={'#connection'} className={styles.navItem}><Icon icon={'IconLink'} size={19} /><span>Conexión</span><span className={`${styles.navIndicator} ${isReady ? styles.navIndicatorConnected : ''}`} /></a>
 
-          <a href="#send" className={styles.navItem}><Icon icon="IconWhatsApp" size={19} /><span>Enviar mensaje</span></a>
+          <a href={'#send'} className={styles.navItem}><Icon icon={'IconWhatsApp'} size={19} /><span>Enviar mensaje</span></a>
 
         </nav>
 
@@ -478,13 +441,13 @@ export default function WhatsAppDashboard() {
 
           <div className={styles.sidebarHelp}>
 
-            <span className={styles.helpIcon}><Icon icon="IconWhatsApp" size={20} /></span>
+            <span className={styles.helpIcon}><Icon icon={'IconWhatsApp'} size={20} /></span>
 
             <strong>Conecta tu cuenta</strong>
 
             <p>Vincula WhatsApp y envía mensajes desde tu aplicación.</p>
 
-            <a href="#connection" className={styles.helpLink}>Ver conexión <Icon icon="IconArrowRight" size={15} color={getGlobalStyle('--color-icons-black')} /></a>
+            <a href={'#connection'} className={styles.helpLink}>Ver conexión <Icon icon={'IconArrowRight'} size={15} color={getGlobalStyle('--color-icons-black')} /></a>
 
           </div>
 
@@ -500,7 +463,7 @@ export default function WhatsAppDashboard() {
 
         <header className={styles.topbar}>
 
-          <div className={`${styles.statusPill} ${statusTone}`} aria-live="polite"><span className={styles.statusDot} />{statusLabel}</div>
+          <div className={`${styles.statusPill} ${statusTone}`} aria-live={'polite'}><span className={styles.statusDot} />{statusLabel}</div>
 
         </header>
 
@@ -508,7 +471,7 @@ export default function WhatsAppDashboard() {
 
         <div className={styles.pageContent}>
 
-          <section id="overview" className={styles.hero}>
+          <section id={'overview'} className={styles.hero}>
 
             <div>
 
@@ -524,9 +487,9 @@ export default function WhatsAppDashboard() {
 
             </div>
 
-            <button type="button" className={styles.refreshButton} onClick={() => void handleRefresh()} disabled={statusQuery.isFetching || qrQuery.isFetching}>
+            <button type={'button'} className={styles.refreshButton} onClick={() => void handleRefresh()} disabled={statusQuery.isFetching || qrQuery.isFetching}>
 
-              <span className={statusQuery.isFetching || qrQuery.isFetching ? styles.spinningIcon : ''}><Icon icon="IconReload" size={17} /></span>
+              <span className={statusQuery.isFetching || qrQuery.isFetching ? styles.spinningIcon : ''}><Icon icon={'IconReload'} size={17} /></span>
 
               Actualizar estado
 
@@ -536,11 +499,11 @@ export default function WhatsAppDashboard() {
 
 
 
-          <section className={styles.overviewCards} aria-label="Resumen de estado">
+          <section className={styles.overviewCards} aria-label={'Resumen de estado'}>
 
             <article className={styles.overviewCard}>
 
-              <div className={styles.overviewCardTop}><span className={styles.overviewIconGreen}><Icon icon="IconLink" size={20} /></span><span className={styles.overviewCardLabel}>SESIÓN</span></div>
+              <div className={styles.overviewCardTop}><span className={styles.overviewIconGreen}><Icon icon={'IconLink'} size={20} /></span><span className={styles.overviewCardLabel}>SESIÓN</span></div>
 
               <strong className={styles.overviewValue}>{statusQuery.isPending ? 'Verificando...' : isReady ? 'Lista' : isAuthenticated ? 'Autenticada' : 'Desconectada'}</strong>
 
@@ -550,7 +513,7 @@ export default function WhatsAppDashboard() {
 
             <article className={styles.overviewCard}>
 
-              <div className={styles.overviewCardTop}><span className={styles.overviewIconPurple}><Icon icon="IconStar" size={20} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>MENSAJERÍA</span></div>
+              <div className={styles.overviewCardTop}><span className={styles.overviewIconPurple}><Icon icon={'IconStar'} size={20} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>MENSAJERÍA</span></div>
 
               <strong className={styles.overviewValue}>{isReady ? 'Disponible' : 'En espera'}</strong>
 
@@ -560,7 +523,7 @@ export default function WhatsAppDashboard() {
 
             <article className={styles.overviewCard}>
 
-              <div className={styles.overviewCardTop}><span className={styles.overviewIconBlue}><Icon icon="IconShield" size={20} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>API</span></div>
+              <div className={styles.overviewCardTop}><span className={styles.overviewIconBlue}><Icon icon={'IconShield'} size={20} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>API</span></div>
 
               <strong className={styles.overviewValue}>{statusQuery.isError ? 'Sin respuesta' : statusQuery.isPending ? 'Consultando...' : 'Responde'}</strong>
 
@@ -572,11 +535,11 @@ export default function WhatsAppDashboard() {
 
 
 
-          <section className={styles.overviewCards} aria-label="Estadísticas de mensajes en tiempo real">
+          <section className={styles.overviewCards} aria-label={'Estadísticas de mensajes en tiempo real'}>
 
             <article className={styles.overviewCard}>
 
-              <div className={styles.overviewCardTop}><span className={styles.overviewIconGreen}><Icon icon="IconArrowBottom" size={20} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>ENTRANTES</span></div>
+              <div className={styles.overviewCardTop}><span className={styles.overviewIconGreen}><Icon icon={'IconArrowBottom'} size={20} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>ENTRANTES</span></div>
 
               <strong className={styles.overviewValue}>{messageStatsQuery.isPending ? '...' : (messageStats?.incoming ?? 0)}</strong>
 
@@ -586,7 +549,7 @@ export default function WhatsAppDashboard() {
 
             <article className={styles.overviewCard}>
 
-              <div className={styles.overviewCardTop}><span className={styles.overviewIconPurple}><Icon icon="IconSendMessageV2" size={30} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>SALIENTES</span></div>
+              <div className={styles.overviewCardTop}><span className={styles.overviewIconPurple}><Icon icon={'IconSendMessageV2'} size={30} color={getGlobalStyle('--color-text-crispy-mint-green')} /></span><span className={styles.overviewCardLabel}>SALIENTES</span></div>
 
               <strong className={styles.overviewValue}>{messageStatsQuery.isPending ? '...' : (messageStats?.outgoing ?? 0)}</strong>
 
@@ -596,7 +559,7 @@ export default function WhatsAppDashboard() {
 
             <article className={styles.overviewCard}>
 
-              <div className={styles.overviewCardTop}><span className={styles.overviewIconBlue}><Icon icon="IconActivity" size={20} /></span><span className={styles.overviewCardLabel}>TOTAL</span></div>
+              <div className={styles.overviewCardTop}><span className={styles.overviewIconBlue}><Icon icon={'IconActivity'} size={20} /></span><span className={styles.overviewCardLabel}>TOTAL</span></div>
 
               <strong className={styles.overviewValue}>{messageStatsQuery.isPending ? '...' : (messageStats?.total ?? 0)}</strong>
 
@@ -610,7 +573,7 @@ export default function WhatsAppDashboard() {
 
           <div className={styles.contentGrid}>
 
-            <section id="connection" className={`${styles.card} ${styles.connectionCard}`}>
+            <section id={'connection'} className={`${styles.card} ${styles.connectionCard}`}>
 
               <div className={styles.cardHeader}>
 
@@ -622,7 +585,7 @@ export default function WhatsAppDashboard() {
 
 
 
-              {statusQuery.isError && <div className={styles.inlineError} role="alert"><span className={styles.alertSymbol}>!</span><div><strong>No se pudo consultar el estado</strong><p>{statusQuery.error instanceof Error ? statusQuery.error.message : 'Comprueba que el backend esté activo.'}</p></div></div>}
+              {statusQuery.isError && <div className={styles.inlineError} role={'alert'}><span className={styles.alertSymbol}>!</span><div><strong>No se pudo consultar el estado</strong><p>{statusQuery.error instanceof Error ? statusQuery.error.message : 'Comprueba que el backend esté activo.'}</p></div></div>}
 
 
 
@@ -630,11 +593,11 @@ export default function WhatsAppDashboard() {
 
                 <div className={styles.connectedPanel}>
 
-                  <div className={styles.connectedIcon}><Icon icon="IconWhatsApp" size={30} /></div>
+                  <div className={styles.connectedIcon}><Icon icon={'IconWhatsApp'} size={30} /></div>
 
                   <span className={styles.connectedLabel}>WHATSAPP LISTO</span>
 
-                  <Text size='lg' align='center' as='h3' weight='900'>¡Tu WhatsApp está listo!</Text>
+                  <Text size={'lg'} align={'center'} as={'h3'} weight={'900'}>¡Tu WhatsApp está listo!</Text>
 
                   <p>El backend informa que la sesión está en estado `ready`. Ya puedes enviar mensajes.</p>
 
@@ -644,7 +607,7 @@ export default function WhatsAppDashboard() {
 
                 <div className={styles.connectedPanel}>
 
-                  <div className={styles.connectedIcon}><Icon icon="refresh" size={30} /></div><span className={styles.connectedLabel}>AUTENTICACIÓN COMPLETADA</span><h3>Preparando la sesión</h3>
+                  <div className={styles.connectedIcon}><Icon icon={'refresh'} size={30} /></div><span className={styles.connectedLabel}>AUTENTICACIÓN COMPLETADA</span><h3>Preparando la sesión</h3>
 
                   <p>WhatsApp está autenticado, pero el backend todavía no informa `ready`. El envío se habilitará cuando el cliente esté listo.</p>
 
@@ -664,21 +627,21 @@ export default function WhatsAppDashboard() {
 
                     ) : qrQuery.isError ? (
 
-                      <div className={styles.qrPlaceholder}><span className={styles.qrErrorIcon}>!</span><strong>No se pudo obtener el QR</strong><span>{qrQuery.error instanceof Error ? qrQuery.error.message : 'Intenta consultar nuevamente el código.'}</span><button type="button" onClick={() => void qrQuery.refetch()} className={styles.refreshButton}><Icon icon="refresh" size={16} /> Reintentar</button></div>
+                      <div className={styles.qrPlaceholder}><span className={styles.qrErrorIcon}>!</span><strong>No se pudo obtener el QR</strong><span>{qrQuery.error instanceof Error ? qrQuery.error.message : 'Intenta consultar nuevamente el código.'}</span><button type={'button'} onClick={() => void qrQuery.refetch()} className={styles.refreshButton}><Icon icon={'refresh'} size={16} /> Reintentar</button></div>
 
                     ) : qrSrc ? (
 
-                      <div className={styles.qrImageWrapper}><Image className={styles.qrImage} src={qrSrc} alt="Código QR para vincular WhatsApp" /><span className={styles.qrImageCaption}>Escanea con tu teléfono</span></div>
+                      <div className={styles.qrImageWrapper}><Image className={styles.qrImage} src={qrSrc} alt={'Código QR para vincular WhatsApp'} /><span className={styles.qrImageCaption}>Escanea con tu teléfono</span></div>
 
                     ) : (
 
-                      <div className={styles.qrPlaceholder}><span className={styles.qrEmptyIcon}><Icon icon="message" size={27} /></span><strong>QR todavía no disponible</strong><span>{qrQuery.data?.message ?? 'El backend aún no ha recibido un código QR.'}</span><button type="button" onClick={() => void qrQuery.refetch()} className={styles.refreshButton}><Icon icon="refresh" size={16} /> Consultar QR</button></div>
+                      <div className={styles.qrPlaceholder}><span className={styles.qrEmptyIcon}><Icon icon={'message'} size={27} /></span><strong>QR todavía no disponible</strong><span>{qrQuery.data?.message ?? 'El backend aún no ha recibido un código QR.'}</span><button type={'button'} onClick={() => void qrQuery.refetch()} className={styles.refreshButton}><Icon icon={'refresh'} size={16} /> Consultar QR</button></div>
 
                     )}
 
                   </div>
 
-                  <div className={styles.qrTip}><Icon icon="IconShield" size={17} /><p>No compartas este código. Permite vincular una sesión de WhatsApp a tu dispositivo.</p></div>
+                  <div className={styles.qrTip}><Icon icon={'IconShield'} size={17} /><p>No compartas este código. Permite vincular una sesión de WhatsApp a tu dispositivo.</p></div>
 
                 </>
 
@@ -688,22 +651,22 @@ export default function WhatsAppDashboard() {
 
 
 
-            <section id="send" className={`${styles.card} ${styles.messageCard}`}>
+            <section id={'send'} className={`${styles.card} ${styles.messageCard}`}>
 
               <div className={styles.cardHeader}>
 
                 <div><div className={styles.cardEyebrow}>MENSAJERÍA</div><h2>{messagingMode === 'individual' ? 'Enviar mensaje' : 'Campaña masiva por Excel'}</h2><p>{messagingMode === 'individual' ? 'Redacta un mensaje y envíalo a un número de WhatsApp.' : 'Carga un Excel con tus destinatarios, revisa los números y crea una campaña.'}</p></div>
 
-                <span className={styles.messageHeaderIcon}><Icon icon="IconShield" size={21} /></span>
+                <span className={styles.messageHeaderIcon}><Icon icon={'IconShield'} size={21} /></span>
 
               </div>
 
 
 
-              <div className={campaignStyles.modeSelector} role="tablist" aria-label="Tipo de mensajería">
+              <div className={campaignStyles.modeSelector} role={'tablist'} aria-label={'Tipo de mensajería'}>
                 <button
-                  type="button"
-                  role="tab"
+                  type={'button'}
+                  role={'tab'}
                   aria-selected={messagingMode === 'individual'}
                   className={`${campaignStyles.modeButton} ${messagingMode === 'individual' ? campaignStyles.modeButtonActive : ''}`}
                   onClick={() => setMessagingMode('individual')}
@@ -711,8 +674,8 @@ export default function WhatsAppDashboard() {
                   Enviar mensaje
                 </button>
                 <button
-                  type="button"
-                  role="tab"
+                  type={'button'}
+                  role={'tab'}
                   aria-selected={messagingMode === 'campaign'}
                   className={`${campaignStyles.modeButton} ${messagingMode === 'campaign' ? campaignStyles.modeButtonActive : ''}`}
                   onClick={() => setMessagingMode('campaign')}
@@ -733,7 +696,7 @@ export default function WhatsAppDashboard() {
 
                   <PhoneInput
 
-                    name='whatsapp-phone'
+                    name={'whatsapp-phone'}
 
                     required={true}
 
@@ -757,7 +720,7 @@ export default function WhatsAppDashboard() {
 
                   />
 
-                  <span id="whatsapp-phone-help" className={styles.fieldHint}>Incluye el código de país. Ejemplo para Colombia: 573001234567.</span>
+                  <span id={'whatsapp-phone-help'} className={styles.fieldHint}>Incluye el código de país. Ejemplo para Colombia: 573001234567.</span>
 
                 </div>
 
@@ -765,31 +728,31 @@ export default function WhatsAppDashboard() {
 
                 <div className={styles.field}>
 
-                  <div className={styles.labelRow}><label htmlFor="whatsapp-message">Mensaje<span className={styles.requiredMark}>*</span></label><span className={styles.characterCount}>{message.length} caracteres</span></div>
+                  <div className={styles.labelRow}><label htmlFor={'whatsapp-message'}>Mensaje<span className={styles.requiredMark}>*</span></label><span className={styles.characterCount}>{message.length} caracteres</span></div>
 
-                  <textarea id="whatsapp-message" name="message" value={message} onChange={(event) => setMessage(event.target.value)} placeholder="¡Hola! ¿Cómo estás? 👋" rows={6} required />
+                  <textarea id={'whatsapp-message'} name={'message'} value={message} onChange={(event) => setMessage(event.target.value)} placeholder={'¡Hola! ¿Cómo estás? 👋'} rows={6} required={true} />
 
                 </div>
 
 
 
-                {sendMutation.isSuccess && <div className={styles.successNotice} role="status" aria-live="polite"><span className={styles.feedbackIcon}><Icon icon="IconMiniCheck" size={17} /></span><span>{sendMutation.data?.message ?? 'El backend aceptó la solicitud de envío.'}</span></div>}
+                {sendMutation.isSuccess && <div className={styles.successNotice} role={'status'} aria-live={'polite'}><span className={styles.feedbackIcon}><Icon icon={'IconMiniCheck'} size={17} /></span><span>{sendMutation.data?.message ?? 'El backend aceptó la solicitud de envío.'}</span></div>}
 
-                {sendMutation.isError && <div className={styles.errorNotice} role="alert" aria-live="assertive"><span className={styles.feedbackIcon}>!</span><span>{sendMutation.error instanceof Error ? sendMutation.error.message : 'No se pudo enviar el mensaje.'}</span></div>}
-
-
-
-                {!isReady && <p className={styles.disabledHint}><Icon icon="IconShield" size={16} />{isAuthenticated ? 'Espera a que el backend informe el estado ready.' : 'Conecta tu cuenta mediante el código QR para habilitar el envío.'}</p>}
+                {sendMutation.isError && <div className={styles.errorNotice} role={'alert'} aria-live={'assertive'}><span className={styles.feedbackIcon}>!</span><span>{sendMutation.error instanceof Error ? sendMutation.error.message : 'No se pudo enviar el mensaje.'}</span></div>}
 
 
 
-                <Button type="submit" primary disabled={!canSend} loading={sendMutation.isPending}>
+                {!isReady && <p className={styles.disabledHint}><Icon icon={'IconShield'} size={16} />{isAuthenticated ? 'Espera a que el backend informe el estado ready.' : 'Conecta tu cuenta mediante el código QR para habilitar el envío.'}</p>}
+
+
+
+                <Button type={'submit'} primary={true} disabled={!canSend} loading={sendMutation.isPending}>
 
                  Enviar mensaje
 
                 </Button>
 
-                <div className={styles.formFooter}><Icon icon="IconShield" size={15} /><span>El resultado indica lo que confirmó el backend, no la lectura del destinatario.</span></div>
+                <div className={styles.formFooter}><Icon icon={'IconShield'} size={15} /><span>El resultado indica lo que confirmó el backend, no la lectura del destinatario.</span></div>
 
               </form>
                 </>

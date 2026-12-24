@@ -37,6 +37,11 @@ export const GET_SESSION_PAYMENT_POLICY = gql`
  * Fail closed on network errors or stale session data.
  * A valid `configured: false` response means a legacy session with no policy row.
  * Only the backend can decide whether such a session is allowed to collect.
+ * @param root0 Opciones del hook.
+ * @param root0.sessionId Sesión de caja.
+ * @param root0.enabled Activa la consulta.
+ * @param root0.pollInterval Intervalo de sondeo en ms.
+ * @returns Política de medios de pago de la sesión y su estado.
  */
 export function useCashSessionPaymentPolicy({
   sessionId,

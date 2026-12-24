@@ -24,6 +24,11 @@ const PHONE_HEADERS = new Set([
   'whatsappnumber',
 ])
 
+/**
+ * Normaliza un encabezado para compararlo.
+ * @param value Valor de la celda.
+ * @returns Texto sin tildes, espacios ni símbolos.
+ */
 function normalizeHeader(value: unknown): string {
   return String(value ?? '')
     .normalize('NFD')
@@ -32,6 +37,11 @@ function normalizeHeader(value: unknown): string {
     .replace(/[^a-z0-9]/g, '')
 }
 
+/**
+ * Convierte una celda en texto.
+ * @param value Valor de la celda.
+ * @returns Texto de la celda.
+ */
 function cellToString(value: unknown): string {
   if (value === null || value === undefined) return ''
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -40,17 +50,32 @@ function cellToString(value: unknown): string {
   return String(value).trim()
 }
 
+/**
+ * Deja solo los dígitos del teléfono.
+ * @param value Valor de la celda.
+ * @returns Teléfono normalizado.
+ */
 function normalizePhone(value: unknown): string {
   const raw = cellToString(value)
   // Permite valores como +57 300-123-4567 o (300) 123 4567.
   return raw.replace(/\D/g, '')
 }
 
+/**
+ * Indica si el encabezado corresponde a teléfonos.
+ * @param value Valor de la celda.
+ * @returns `true` si es una columna de teléfono.
+ */
 function isPhoneHeader(value: unknown): boolean {
   const header = normalizeHeader(value)
   return PHONE_HEADERS.has(header) || header.includes('numerodetelefono')
 }
 
+/**
+ * Lee y valida el Excel de una campaña.
+ * @param file Archivo elegido.
+ * @returns Vista previa de la campaña.
+ */
 export async function parseCampaignExcel(file: File): Promise<CampaignExcelPreview> {
   const extension = file.name.split('.').pop()?.toLowerCase()
   if (!extension || !['xlsx', 'xls'].includes(extension)) {
@@ -119,6 +144,11 @@ export async function parseCampaignExcel(file: File): Promise<CampaignExcelPrevi
   return { numbers, totalNonEmptyRows, duplicateCount, invalidRows }
 }
 
+/**
+ * Genera el Excel con los números válidos.
+ * @param numbers Teléfonos normalizados.
+ * @returns Archivo listo para enviar.
+ */
 export function createCleanCampaignFile(numbers: string[]): File {
   const workbook = XLSX.utils.book_new()
   const contactsSheet = XLSX.utils.aoa_to_sheet([
@@ -148,6 +178,9 @@ export function createCleanCampaignFile(numbers: string[]): File {
   })
 }
 
+/**
+ * Descarga la plantilla de contactos.
+ */
 export function downloadWhatsAppTemplate(): void {
   const workbook = XLSX.utils.book_new()
   const contactsSheet = XLSX.utils.aoa_to_sheet([['telefono']])

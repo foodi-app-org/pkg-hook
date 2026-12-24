@@ -13,6 +13,7 @@ export type DeliveryAdminError = { message:string; code:string }
 /**
  *
  * @param error
+ * @returns Error normalizado de la administración de domicilios.
  */
 export function deliveryAdminError(error:unknown): DeliveryAdminError {
   const e=error as {message?:string;graphQLErrors?:Array<{message?:string;extensions?:{code?:string}}> }|null
@@ -23,6 +24,7 @@ export function deliveryAdminError(error:unknown): DeliveryAdminError {
  * Never reuse a root-query cache across tenants: the server takes tenant from session.
  * @param storeId
  * @param includeInactive
+ * @returns Métodos, estado de carga, error y función para refrescar.
  */
 export function useGetAllDeliveryMethods(storeId:string, includeInactive=true) {
   const client=useApolloClient(), [generation,setGeneration]=useState(0)
@@ -30,7 +32,7 @@ export function useGetAllDeliveryMethods(storeId:string, includeInactive=true) {
   const [result,setResult]=useState<{key:string;methods:ManagedDeliveryMethod[];error:DeliveryAdminError|null}>({key:'',methods:[],error:null})
   const refresh=useCallback(()=>setGeneration(n=>n+1),[])
   useEffect(()=>subscribeDeliveryCatalog(storeId,refresh),[storeId,refresh])
-  useEffect(()=>{ if(!storeId)return;let current=true
+  useEffect(()=>{ if(!storeId)return undefined;let current=true
     void client.query<{getDeliveryMethods:ManagedDeliveryMethod[]}>({query:GET_ALL_DELIVERY_METHODS,variables:{includeInactive},fetchPolicy:'no-cache',context:{queryDeduplication:false}}).then(({data})=>{
       assertDeliveryScope(data.getDeliveryMethods,storeId)
       if(current)setResult({key,methods:data.getDeliveryMethods,error:null})
@@ -42,6 +44,7 @@ export function useGetAllDeliveryMethods(storeId:string, includeInactive=true) {
 /**
  * One shared write lock for edit/create/toggle. No optimistic writes to financial config.
  * @param storeId
+ * @returns Operaciones de escritura y su estado.
  */
 export function useDeliveryMethodMutations(storeId:string) {
   const client=useApolloClient(), busy=useRef(false)
@@ -63,7 +66,11 @@ export function useDeliveryMethodMutations(storeId:string) {
       // A conflict is authoritative; refresh catalog, never silently retry the write.
       if(deliveryAdminError(error).code==='DELIVERY_CONFLICT')publishDeliveryCatalogChange(storeId)
       throw error
-    } finally {busy.current=false;setPending(null)}
+    } finally {
+      // eslint-disable-next-line require-atomic-updates -- candado en ref: solo lo libera quien lo tomó
+      busy.current=false
+      setPending(null)
+    }
   },[client,storeId])
   const create=useCallback((input:CreateDeliveryMethodInput)=>execute('create',{input}),[execute])
   const update=useCallback((method:ManagedDeliveryMethod,input:UpdateDeliveryMethodInput)=>{
@@ -78,15 +85,18 @@ export function useDeliveryMethodMutations(storeId:string) {
 /**
  *
  * @param storeId
+ * @returns Función para crear y su estado.
  */
 export function useCreateDeliveryMethod(storeId:string) {const {create,pending,busy}=useDeliveryMethodMutations(storeId);return {create,loading:busy,pending}}
 /**
  *
  * @param storeId
+ * @returns Función para actualizar y su estado.
  */
 export function useUpdateDeliveryMethod(storeId:string) {const {update,pending,busy}=useDeliveryMethodMutations(storeId);return {update,loading:busy,pending}}
 /**
  *
  * @param storeId
+ * @returns Función para activar o desactivar y su estado.
  */
 export function useSetDeliveryMethodActive(storeId:string) {const {setActive,pending,busy}=useDeliveryMethodMutations(storeId);return {setActive,loading:busy,pending}}

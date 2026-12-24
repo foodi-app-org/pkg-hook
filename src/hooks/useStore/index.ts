@@ -45,6 +45,7 @@ const NOOP: UseStoreCallback = () => {}
  *
  * @param first
  * @param second
+ * @returns `true` si los datos coinciden.
  */
 function areStoreValuesEqual(
   first: Partial<IStore> | null | undefined,
@@ -71,6 +72,7 @@ function areStoreValuesEqual(
  * @param root0
  * @param root0.isClient
  * @param root0.idStore
+ * @returns Estado del comercio leído del servidor.
  */
 function useStoreServer({
   isClient,
@@ -87,6 +89,7 @@ function useStoreServer({
  *
  * @param data
  * @param loading
+ * @returns Estado del comercio en el cliente.
  */
 function getClientStore(
   data: StoreByIdQueryData | undefined,
@@ -102,6 +105,7 @@ function getClientStore(
  * @param loading
  * @param error
  * @param refetch
+ * @returns Estado del comercio en el servidor.
  */
 function getServerStoreState(
   store: IStore,

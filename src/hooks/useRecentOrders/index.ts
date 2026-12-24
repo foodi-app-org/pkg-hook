@@ -69,6 +69,8 @@ export interface RecentOrdersFilter extends DashboardFilterInput {
  *
  * @param filter - Period plus statusStates/search/after/pageSize.
  * @param options.skip - Hold the request, e.g. while the store's status types load.
+ * @param root0 Opciones de la consulta.
+ * @param root0.skip Omite la consulta.
  * @returns `[page, { loading, refreshing, stale, error, refetch }]`.
  */
 export const useRecentOrders = (filter: RecentOrdersFilter = {}, { skip = false }: { skip?: boolean } = {}) => {

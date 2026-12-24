@@ -6,6 +6,12 @@ const KINDS: readonly FinancialKind[] = ['CASH', 'CARD', 'BANK_TRANSFER', 'DIGIT
 export type PaymentChoice = { id: string; name: string; icon: string }
 
 
+/**
+ * Busca el medio elegido en el catálogo y valida que pueda usarse.
+ * @param methods Catálogo financiero.
+ * @param selectedId Medio elegido.
+ * @returns Clase del medio y motivo de bloqueo.
+ */
 export function resolveFinancialMethod(methods: readonly FinancialMethod[] | null | undefined, selectedId: unknown) {
   // The catalog can be null when the role cannot read it (or before it loads).
   methods = Array.isArray(methods) ? methods : []
@@ -23,6 +29,7 @@ export function resolveFinancialMethod(methods: readonly FinancialMethod[] | nul
  * @param legacy
  * @param financial
  * @param controlled
+ * @returns Medios de pago disponibles.
  */
 export function paymentChoices(legacy: readonly {payId?: string | null;name?: string | null;icon?: string | null}[] | null | undefined, financial: readonly FinancialMethod[] | null | undefined, controlled: boolean): PaymentChoice[] {
   legacy = Array.isArray(legacy) ? legacy : []
@@ -42,6 +49,7 @@ export function paymentChoices(legacy: readonly {payId?: string | null;name?: st
  * @param checkout.tip propina incluida en el total
  * @param quote
  * @param tip propina voluntaria (fuera de la base)
+ * @returns Resultado de la verificación de importes.
  */
 export function verifyCheckoutAmounts(merchandise: unknown, delivery: unknown, checkout: {subtotal:unknown;delivery:unknown;total:unknown;tip?:unknown}, quote?: {merchandiseNet:string;posCharge:string;checkoutTotal:string}|null, tip: unknown = 0): string {
   try {
@@ -66,6 +74,7 @@ export function verifyCheckoutAmounts(merchandise: unknown, delivery: unknown, c
  * @param input.baseMessage
  * @param input.confirmed
  * @param input.zero
+ * @returns Estado que permite o bloquea el pago.
  */
 export function paymentGate(input: {enabled:boolean;known:boolean;locked:boolean;issue:string;amountIssue:string;baseReady:boolean;baseMessage:string;confirmed:boolean;zero:boolean}) {
   const reason=input.issue || input.amountIssue || (!input.baseReady ? input.baseMessage || 'Revisa los datos del pago.' : '') || (input.enabled && !input.known ? 'Consultando la sesión de caja…' : '') || (input.locked ? 'Hay una operación pendiente.' : '')

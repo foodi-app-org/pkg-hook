@@ -135,7 +135,7 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
           backgroundColor: 'success'
         })
         return true
-      } catch (e) {
+      } catch {
         sendNotification({
           title: 'Error al descargar',
           description: 'Revisa la conexión e intenta descargar el archivo nuevamente.',
@@ -264,6 +264,7 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
         sendNotification({ title: 'Error', description: message, backgroundColor: 'error' })
         return null
       } finally {
+        // eslint-disable-next-line require-atomic-updates -- candado en ref: solo lo libera quien lo tomó
         submittingRef.current = false
         setIsSubmitting(false)
       }
@@ -347,6 +348,7 @@ export const useReportsExport = (options: UseReportsExportOptions = {}) => {
         void refetchRecent().catch(() => undefined)
         sendNotification({ title: 'No se pudo confirmar el reintento', description: 'Revisa el historial antes de volver a intentarlo.', backgroundColor: 'error' })
       } finally {
+        // eslint-disable-next-line require-atomic-updates -- candado en ref: solo lo libera quien lo tomó
         submittingRef.current = false
         actionsInFlight.current.delete(jobId)
         setIsSubmitting(false)

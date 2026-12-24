@@ -1,4 +1,5 @@
 import { catalogChanged } from './catalog-sync'
+
 import type { DeliveryMethod } from './types'
 
 const method = (over: Partial<DeliveryMethod> = {}) => ({ id: 'm1', code: 'EXT', name: 'Externo', mode: 'THIRD_PARTY_DIRECT', active: true, revision: 1, ...over }) as unknown as DeliveryMethod

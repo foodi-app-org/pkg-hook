@@ -8,15 +8,6 @@ import { UtilsRandomBytes } from './isomorphicRandom'
  * @param {array} elements elementos del formulario
  * @return {array} devuelve un array de booleanos con el nombre identificador para cada estado en react.
  */
-const validTypes: Record<string, boolean> = {
-  text: true,
-  password: true,
-  email: true,
-  number: true,
-  hidden: true,
-  textarea: true
-}
-
 export const statusOrder = {
   0: '',
   1: 'ENTRANTE',

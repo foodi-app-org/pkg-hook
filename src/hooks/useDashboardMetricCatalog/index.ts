@@ -28,6 +28,7 @@ const EMPTY_CATALOG: DashboardMetricDefinition[] = []
  * previous view.
  *
  * @param options - `skip` to avoid the request.
+ * @param options.skip Omite la consulta.
  * @returns A tuple `[catalog, { loading, error, refetch }]`.
  */
 export const useDashboardMetricCatalog = (options: { skip?: boolean } = {}) => {

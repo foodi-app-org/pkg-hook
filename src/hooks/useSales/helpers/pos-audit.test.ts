@@ -16,19 +16,27 @@
 
 import { expect } from '@jest/globals'
 
-import { applyDiscountToCart, TypeDiscount } from './apply-discount-to-cart.utils'
+import { applyDiscountToCart, reapplyActiveDiscount, TypeDiscount } from './apply-discount-to-cart.utils'
+import { initialStateSales } from './constants'
 import { decrementExtra, incrementExtra, removeExtra } from './extras.utils'
 import { multiplyMoney, moneyToMinorUnits, sumMoney, roundMoney, handleChangeNumber } from './handleChangeNumber.utils'
+import { initializer } from './initializer.utils'
+import { resolveBaseLineTotal, restoreProductPricing } from './pricing.utils'
 import { handleRemoveProduct } from './remove-product.utils'
 import { toggleFreeProducts } from './toggleFreeProducts'
-import { initializer } from './initializer.utils'
-import { initialStateSales } from './constants'
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Build a minimal cart item matching the SaleProduct shape used in tests */
+/**
+ * Build a minimal cart item matching the SaleProduct shape used in tests
+ * @param pId Producto.
+ * @param unitPrice Precio unitario.
+ * @param qty Cantidad.
+ * @param opts Campos que se sobrescriben.
+ * @returns Línea de carrito de prueba.
+ */
 const makeCartItem = (
   pId: string,
   unitPrice: number,
@@ -47,7 +55,13 @@ const makeCartItem = (
   ...opts
 })
 
-/** Build a minimal catalog item (productsFood entry) */
+/**
+ * Build a minimal catalog item (productsFood entry)
+ * @param pId Producto.
+ * @param ProPrice Precio.
+ * @param stock Existencias.
+ * @returns Producto de catálogo de prueba.
+ */
 const makeCatalogItem = (pId: string, ProPrice: number, stock = 100) => ({
   pId,
   ProPrice,
@@ -775,6 +789,8 @@ describe('Colombian monetary string parsing (convertInteger logic)', () => {
   /**
    * Mirrors the fixed convertInteger logic:
    *   strip thousand-separator dots → replace comma decimal → parseFloat → round
+   * @param cadena Valor ingresado.
+   * @returns Entero redondeado.
    */
   const convertInteger = (cadena: string | number): number => {
     if (typeof cadena === 'number') return Number.isFinite(cadena) ? Math.round(cadena) : 0
@@ -827,8 +843,7 @@ describe('Colombian monetary string parsing (convertInteger logic)', () => {
   // Regression: old parseInt('10.500') would return 10, not 10500
   test('REGRESSION — old parseInt("10.500") = 10, new logic = 10500', () => {
     // Demonstrate the old bug
-    const oldBugValue = parseInt('10.500'.replace('.', ''), 10) // replaces only first dot → 10500 is fine here
-    // But with multiple dots:
+    // Con un solo punto no fallaba; con varios sí:
     const multiDot = '1.000.500'
     const oldBug = parseInt(multiDot.replace('.', ''), 10) // replaces first dot only → parseInt('1000.500') = 1000
     expect(oldBug).toBe(1000) // this is WRONG
@@ -842,8 +857,6 @@ describe('Colombian monetary string parsing (convertInteger logic)', () => {
 // ---------------------------------------------------------------------------
 
 describe('initializer', () => {
-  const originalGet = jest.fn()
-
   beforeEach(() => {
     jest.resetModules()
   })
@@ -947,16 +960,12 @@ describe('POS invariants — end-to-end cart math', () => {
 // ---------------------------------------------------------------------------
 
 describe('REMOVE_ALL_PRODUCTS — discount fields reset', () => {
-  const { applyDiscountToCart: _apply, TypeDiscount: _TD } = require('./apply-discount-to-cart.utils')
-  const { initialStateSales: _init } = require('./constants')
-  const { SalesActionTypes } = require('./constants')
-
   test('discountAmount resets to 0 after REMOVE_ALL_PRODUCTS', () => {
     // Arrange: state with a discount applied
     const stateWithDiscount = {
-      ..._init,
+      ...initialStateSales,
       PRODUCT: [{ pId: 'p1', ProPrice: 9_000, ProQuantity: 1, unitPrice: 9_000, originalProPrice: 10_000 }],
-      discountType: _TD.PERCENT,
+      discountType: TypeDiscount.PERCENT,
       discountPercent: 10,
       discountAmount: 1_000,
       discountBreakdown: [{ pId: 'p1', discountAmount: 1_000 }]
@@ -968,7 +977,7 @@ describe('REMOVE_ALL_PRODUCTS — discount fields reset', () => {
       PRODUCT: [],
       sortBy: null,
       counter: 0,
-      discountType: _TD.PERCENT,
+      discountType: TypeDiscount.PERCENT,
       discountPercent: 0,
       discountAmount: 0,
       discountBreakdown: []
@@ -978,14 +987,14 @@ describe('REMOVE_ALL_PRODUCTS — discount fields reset', () => {
     expect(result.discountAmount).toBe(0)
     expect(result.discountPercent).toBe(0)
     expect(result.discountBreakdown).toHaveLength(0)
-    expect(result.discountType).toBe(_TD.PERCENT)
+    expect(result.discountType).toBe(TypeDiscount.PERCENT)
     expect(result.PRODUCT).toHaveLength(0)
     expect(result.counter).toBe(0)
   })
 
   test('INVARIANT: fresh cart after clear has no residual discount', () => {
     const stateWithDiscount = {
-      ..._init,
+      ...initialStateSales,
       PRODUCT: [{ pId: 'p1', ProPrice: 4_500, ProQuantity: 1, unitPrice: 4_500 }],
       discountAmount: 500,
       discountPercent: 10,
@@ -997,7 +1006,7 @@ describe('REMOVE_ALL_PRODUCTS — discount fields reset', () => {
       PRODUCT: [],
       sortBy: null,
       counter: 0,
-      discountType: _TD.PERCENT,
+      discountType: TypeDiscount.PERCENT,
       discountPercent: 0,
       discountAmount: 0,
       discountBreakdown: []
@@ -1013,8 +1022,6 @@ describe('REMOVE_ALL_PRODUCTS — discount fields reset', () => {
 // 10. Free vs Discount — price integrity (BUG: free + discount interaction)
 // ---------------------------------------------------------------------------
 
-import { resolveBaseLineTotal, restoreProductPricing } from './pricing.utils'
-import { reapplyActiveDiscount } from './apply-discount-to-cart.utils'
 
 describe('pricing.utils', () => {
   describe('resolveBaseLineTotal', () => {

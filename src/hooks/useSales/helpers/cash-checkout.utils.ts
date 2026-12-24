@@ -1,4 +1,5 @@
 import { minor, moneyNumber, formatMinor } from 'exact-cart-totals'
+
 import { moneyCents } from './money-minor.utils'
 
 export type CashReceivedMode = 'manual' | 'exact'
@@ -34,8 +35,15 @@ const LOCAL_MONEY = /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d+)?$/
 const CASH_MONEY = /^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/
 
 
+/**
+ * Convierte un importe en COP a centavos.
+ * @param value Valor ingresado.
+ * @param emptyAsZero Trata el vacío como cero.
+ * @param strict Aplica el formato estricto del recibido.
+ * @returns Centavos o `null` si no es válido.
+ */
 function parseCopCents(value: unknown, emptyAsZero = false, strict = false): number | null {
-  if (value == null || (typeof value === 'string' && value.trim() === '')) {
+  if ((value === null || value === undefined) || (typeof value === 'string' && value.trim() === '')) {
     return emptyAsZero ? 0 : null
   }
   let number: number
@@ -51,22 +59,52 @@ function parseCopCents(value: unknown, emptyAsZero = false, strict = false): num
   try { const units = minor(normalized); moneyNumber(units); return Number(units) } catch { return null }
 }
 
-/** Public API continues to return COP (not cents). */
+/**
+ * Public API continues to return COP (not cents).
+ * @param value Valor ingresado.
+ * @param emptyAsZero Trata el vacío como cero.
+ * @returns Importe en COP o `null` si no es válido.
+ */
 export function parseCop(value: unknown, emptyAsZero = false): number | null {
   const cents = parseCopCents(value, emptyAsZero)
   return cents === null ? null : cents / MONEY_SCALE
 }
 
+/**
+ * Convierte el efectivo recibido a centavos.
+ * @param raw Texto ingresado.
+ * @returns Centavos o `null` si no es válido.
+ */
 function parseCashReceivedCents(raw: string): number | null {
   if (typeof raw !== 'string' || !CASH_MONEY.test(raw.trim())) return null
   return parseCopCents(raw, false, true)
 }
 
+/**
+ * Convierte el efectivo recibido a COP.
+ * @param raw Texto ingresado.
+ * @returns Importe en COP o `null` si no es válido.
+ */
 export function parseCashReceived(raw: string): number | null {
   const cents = parseCashReceivedCents(raw)
   return cents === null ? null : cents / MONEY_SCALE
 }
 
+/**
+ * Calcula total, cambio y faltante del cobro.
+ * @param input Datos del cobro.
+ * @param input.kind Clase de medio de pago.
+ * @param input.subtotal Subtotal.
+ * @param input.delivery Domicilio.
+ * @param input.tip Propina voluntaria.
+ * @param input.receivedText Importe recibido, como se escribió.
+ * @param input.hasItems Hay productos en el carrito.
+ * @param input.receivedMode Modo de captura del recibido.
+ * @param input.integrityMessage Problema de integridad del carrito.
+ * @param input.blockingMessage Motivo que bloquea el cobro.
+ * @param input.payableMinor Efectivo a cobrar tras el redondeo, en unidades menores.
+ * @returns Estado del cobro.
+ */
 export function calculateCashCheckout(input: {
   kind: CashPaymentKind
   subtotal: unknown
@@ -122,9 +160,9 @@ export function calculateCashCheckout(input: {
   else if (!amountsValid) result.message = input.integrityMessage || 'Verifica el total, el domicilio y la propina (máximo dos decimales).'
   else if (input.kind === 'unknown') result.message = 'Selecciona un método de pago válido.'
   else if (!cash || total === 0) result.canSubmit = true
-  else if (received === null) result.message = receivedText.trim()
+  else if (received === null) {result.message = receivedText.trim()
     ? 'Ingresa un monto válido con máximo dos decimales.'
-    : 'Ingresa el efectivo recibido.'
+    : 'Ingresa el efectivo recibido.'}
   else if (received < payable) {
     try { result.missing = moneyNumber(BigInt(payable - received)); result.message = 'El efectivo recibido es insuficiente.' } catch { result.message = 'Importe fuera del rango exacto permitido.' }
   } else if (received - payable > MAX_CHANGE_CENTS) {

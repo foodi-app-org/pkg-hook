@@ -2,8 +2,7 @@ import {
   useLazyQuery,
   LazyQueryExecFunction,
   ApolloError,
-  QueryResult,
-  OperationVariables
+  QueryResult
 } from '@apollo/client'
 
 import { GET_ALL_DEPARTMENTS } from './queries'

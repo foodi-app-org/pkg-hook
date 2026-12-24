@@ -72,6 +72,12 @@ const newKey = (): string => typeof crypto !== 'undefined' && typeof crypto.rand
 /**
  * Lo que la pantalla necesita para ofrecer orígenes: existencias, costo promedio, tipo de producto y receta.
  * Siempre se lee del servidor: una venta o una compra lo cambian.
+ * @param unit Unidad de inventario.
+ * @param unit.unitType Tipo de unidad.
+ * @param unit.unitId Identificador de la unidad.
+ * @param root1 Opciones de la consulta.
+ * @param root1.skip Omite la consulta.
+ * @returns Contexto de la entrada y estado de la consulta.
  */
 export const useInventoryEntryContext = (
   unit: { unitType: InventoryUnitType, unitId: string | null | undefined },
@@ -89,6 +95,7 @@ export const useInventoryEntryContext = (
 /**
  * Registra una entrada con origen. La clave de idempotencia se conserva mientras no cambien los datos:
  * reintentar tras un corte de red no duplica las unidades. Se renueva al aplicarse o al cambiar la entrada.
+ * @returns Función de registro y su estado de carga.
  */
 export const useRegisterInventoryEntry = () => {
   const client = useApolloClient()
@@ -99,11 +106,13 @@ export const useRegisterInventoryEntry = () => {
     const entry = { ...input, unitCost: input.unitCost || null, note: input.note?.trim() || null }
     const signature = JSON.stringify(entry)
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newKey() }
+    const currentAttempt = attempt.current
     try {
-      const { data, errors } = await mutate({ variables: { input: { ...entry, idempotencyKey: attempt.current.key } } })
+      const { data, errors } = await mutate({ variables: { input: { ...entry, idempotencyKey: currentAttempt.key } } })
       const result = entryOutcome(data?.registerInventoryEntry, errors)
       if (!result.success) return result
-      attempt.current = null
+      // Si entretanto empezó otra entrada, su clave se conserva.
+      if (attempt.current === currentAttempt) attempt.current = null
       const { stock } = result
       try {
         client.cache.batch({

@@ -37,6 +37,7 @@ const EMPTY_SELECTED: TagItem = {
  * 3. Selected tag: saved tag currently selected for the product.
  * @param root0
  * @param root0.sendNotification
+ * @returns Etiquetas, borradores y acciones.
  */
 export const useTagsProducts = ({
   sendNotification = () => {}

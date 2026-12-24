@@ -12,7 +12,12 @@ export interface Municipality {
 const EMPTY: Municipality[] = []
 export const MUNICIPALITY_SEARCH_MIN_LENGTH = 2
 
-/** Busca municipios por nombre (sin tildes ni mayúsculas). No consulta con menos de 2 caracteres. */
+/**
+ * Busca municipios por nombre (sin tildes ni mayúsculas). No consulta con menos de 2 caracteres.
+ * @param search Texto buscado.
+ * @param limit Máximo de resultados.
+ * @returns Municipios encontrados y estado de la consulta.
+ */
 export function useMunicipalitySearch (search: string, limit = 12): { municipalities: Municipality[], loading: boolean, error: boolean } {
   const text = search.trim()
   const { data, loading, error } = useQuery<{ searchMunicipalities: Municipality[] }>(SEARCH_MUNICIPALITIES, {
@@ -23,7 +28,11 @@ export function useMunicipalitySearch (search: string, limit = 12): { municipali
   return { municipalities: data?.searchMunicipalities ?? EMPTY, loading, error: Boolean(error) }
 }
 
-/** Resuelve el nombre de un municipio guardado por su código DIVIPOLA (p. ej. al editar un tercero). */
+/**
+ * Resuelve el nombre de un municipio guardado por su código DIVIPOLA (p. ej. al editar un tercero).
+ * @param code Código DIVIPOLA.
+ * @returns Municipio encontrado y estado de carga.
+ */
 export function useMunicipality (code: string | null | undefined): { municipality: Municipality | null, loading: boolean } {
   const value = (code ?? '').trim()
   const { data, loading } = useQuery<{ searchMunicipalities: Municipality[] }>(SEARCH_MUNICIPALITIES, {

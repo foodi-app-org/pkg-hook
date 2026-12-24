@@ -16,6 +16,12 @@ export const roundingApplies = (hasOffer: boolean, paymentKind: string, consentA
  * Firma de la venta a la que pertenece un consentimiento: total, medio, caja y la identidad del
  * carrito (orden retomada, mesa y líneas). Cualquier cambio exige volver a aceptar.
  * @param input Datos de la venta.
+ * @param input.total Total de la venta.
+ * @param input.payId Medio de pago.
+ * @param input.sessionId Sesión de caja.
+ * @param input.pendingOrderId Orden retomada.
+ * @param input.tableSessionId Sesión de mesa.
+ * @param input.lines Líneas del carrito.
  * @returns Firma estable para las mismas entradas.
  */
 export const roundingSignature = (input: {

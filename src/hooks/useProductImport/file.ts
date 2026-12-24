@@ -22,8 +22,16 @@ const FILE_ERROR_MESSAGE: Readonly<Record<ProductImportFileErrorCode, string>> =
   UNREADABLE: 'No pudimos leer el archivo. Puede estar dañado o protegido con contraseña: ábrelo en Excel, guárdalo de nuevo y vuelve a cargarlo.'
 }
 
+/**
+ * Error de archivo de importación con código.
+ */
 export class ProductImportFileError extends Error {
   readonly code: ProductImportFileErrorCode
+  /**
+   * Crea el error.
+   * @param code Código del error.
+   * @param message Mensaje; por defecto, el del código.
+   */
   constructor(code: ProductImportFileErrorCode, message: string = FILE_ERROR_MESSAGE[code]) {
     super(message)
     this.name = 'ProductImportFileError'

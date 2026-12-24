@@ -1,8 +1,8 @@
 import { TypeDiscount } from '../helpers/apply-discount-to-cart.utils'
 import { SalesActionTypes } from '../helpers/constants'
-import type { StockOriginChoice } from '../helpers/stock-origin.utils'
 
 import type { FreshProduct, StockFields } from '../helpers/pricing-mismatch.utils'
+import type { StockOriginChoice } from '../helpers/stock-origin.utils'
 import type { Product } from 'typesdefs'
 /**
  * Basic notification payload used across hook

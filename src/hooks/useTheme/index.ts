@@ -62,6 +62,7 @@ const resolveTheme = (preference: ThemePreference): Theme => {
  * - Synchronizes instances of this hook in the same browser tab.
  * - Initializes after mount to avoid accessing browser APIs during SSR.
  * @param options
+ * @returns Tema aplicado, preferencia y acciones.
  */
 export const useTheme = (options: UseThemeOptions = {}) => {
   const {
@@ -159,7 +160,7 @@ export const useTheme = (options: UseThemeOptions = {}) => {
 
   // Keep hook instances in the same tab in sync if one of them changes the theme.
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined') return undefined
 
     const handleThemeChange = (event: Event): void => {
       const detail = (event as CustomEvent<ThemeChangeDetail>).detail
@@ -175,8 +176,8 @@ export const useTheme = (options: UseThemeOptions = {}) => {
 
   // Follow changes to the operating system only while the preference is `system`.
   useEffect(() => {
-    if (!isInitialized || preference !== 'system' || typeof window === 'undefined') return
-    if (typeof window.matchMedia !== 'function') return
+    if (!isInitialized || preference !== 'system' || typeof window === 'undefined') return undefined
+    if (typeof window.matchMedia !== 'function') return undefined
 
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
 
@@ -226,7 +227,10 @@ export const useTheme = (options: UseThemeOptions = {}) => {
     initTheme,
     // Light view for public pages, keeping the saved preference.
     forceLightView,
-    /** Explicitly returns control of the theme to the operating system. */
+    /**
+     * Explicitly returns control of the theme to the operating system.
+     * @returns Resultado de aplicar la preferencia `system`.
+     */
     useSystemTheme: () => setTheme('system')
   }
 }

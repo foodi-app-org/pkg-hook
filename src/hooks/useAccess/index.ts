@@ -42,6 +42,9 @@ export type OperationDecision = 'allow' | 'deny' | 'unknown'
  * Same decision the backend authorization layer makes for a root operation.
  * `unknown`: the backend does not declare it (other services, @client fields)
  * — callers must not block those.
+ * @param policy Política de la operación.
+ * @param access Acceso efectivo del usuario.
+ * @returns Decisión de acceso para la operación.
  */
 export const evaluateOperation = (
   policy: OperationPolicyView | undefined,
@@ -73,7 +76,11 @@ export const evaluateOperation = (
   }
 }
 
-/** Index by "QUERY:name" / "MUTATION:name". */
+/**
+ * Index by "QUERY:name" / "MUTATION:name".
+ * @param operations Políticas de operación.
+ * @returns Mapa indexado por tipo y nombre.
+ */
 export const indexOperationPolicies = (operations: OperationPolicyView[] = []): Map<string, OperationPolicyView> =>
   new Map(operations.map(policy => [`${policy.type}:${policy.name}`, policy]))
 
@@ -109,6 +116,9 @@ export const GET_PERMISSION_CATALOG_RBAC = gql`
  * Effective permissions of the session user in the active store.
  * Authorization is enforced by the backend; this hook only drives the UI
  * (routes, buttons, components). Deny by default while loading.
+ * @param root0 Opciones del hook.
+ * @param root0.skip Omite la consulta.
+ * @returns Permisos efectivos y estado de la consulta.
  */
 export const useMyAccess = ({ skip = false }: { skip?: boolean } = {}) => {
   const { data, loading, error, refetch } = useQuery<{ myAccess: MyAccess | null }>(GET_MY_ACCESS, {
@@ -168,6 +178,9 @@ export const GET_MY_ACCESS_STATUS = gql`
 /**
  * Listens to membership changes of the session user in the active store
  * (suspended, removed, role changed) over the backend WebSocket.
+ * @param root0 Opciones del hook.
+ * @param root0.idStore Comercio activo.
+ * @param root0.onEvent Se llama con cada evento de membresía.
  */
 export const useAccessRealtime = ({
   idStore,

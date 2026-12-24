@@ -6,6 +6,8 @@ import { getOrientation } from './helper/getOrientation'
 
 /**
  * Read a File as data URL.
+ * @param file Archivo que se lee.
+ * @returns Contenido como data URL.
  */
 const readFile = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -81,6 +83,8 @@ export interface UseImageUploaderResult {
  * - Crops JPG, JPEG and PNG images.
  * - Supports GIF without minimum dimension restrictions.
  * - Preserves original GIF animation.
+ * @param options Opciones de carga y validación.
+ * @returns Estado y acciones del cargador de imagen.
  */
 export const useImageUploaderProduct = (
   options?: UseImageUploaderOptions
@@ -166,6 +170,7 @@ export const useImageUploaderProduct = (
 
   /**
    * Display validation errors and notifications.
+   * @param msg Mensaje de error.
    */
   const notifyError = (msg: string): void => {
     setError(msg)
@@ -183,6 +188,8 @@ export const useImageUploaderProduct = (
 
   /**
    * Validate file type and size.
+   * @param file Archivo elegido.
+   * @returns Mensaje de error o `null` si es válido.
    */
   const validateFile = (file: File): string | null => {
     if (!validTypes.includes(file.type)) {
@@ -198,6 +205,7 @@ export const useImageUploaderProduct = (
 
   /**
    * Validate image dimensions.
+   * @param imageDataUrl Imagen como data URL.
    */
   const validateImageDimensions = async (
     imageDataUrl: string
@@ -235,6 +243,8 @@ export const useImageUploaderProduct = (
    * - Validates minimum dimensions.
    * - Reads EXIF orientation.
    * - Opens cropping modal.
+   * @param file Archivo original.
+   * @param imageDataUrl Imagen como data URL.
    */
   const processLoadedImage = async (
     file: File,
@@ -288,6 +298,7 @@ export const useImageUploaderProduct = (
 
   /**
    * Handle file selection.
+   * @param e Evento del campo de archivo.
    */
   const onFileChange = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -324,6 +335,8 @@ export const useImageUploaderProduct = (
 
   /**
    * Save crop area.
+   * @param _croppedArea Área relativa, sin uso.
+   * @param croppedPixels Área de recorte en píxeles.
    */
   const onCropComplete = (
     _croppedArea: unknown,
@@ -400,6 +413,7 @@ export const useImageUploaderProduct = (
 
   /**
    * Handle drag and drop.
+   * @param event Evento de soltar.
    */
   const handleDrop = async (
     event: React.DragEvent<HTMLDivElement>

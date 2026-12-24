@@ -30,6 +30,7 @@ export interface SessionMethodsResult {
  * Never show a fallback catalog if the configured policy is loading/unavailable.
  * An explicit `configured:false` server response preserves legacy session display.
  * @param input
+ * @returns Medios de pago permitidos y motivo de bloqueo.
  */
 export function resolveSessionPaymentMethods(input: SessionMethodsInput): SessionMethodsResult {
   const plain = [...input.paymentMethods]

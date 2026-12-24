@@ -147,7 +147,7 @@ export function buildSaleVariables<TLine, TDelivery> (v: SaleVariablesInput<TLin
     // Cobro de una mesa abierta: el back la cierra en la misma transacción de la venta.
     ...(v.tableSessionId ? { tableSessionId: v.tableSessionId, expectedTableSessionVersion: v.expectedTableSessionVersion ?? null } : {}),
     // Pedido en espera: el back lo marca COMPLETED en la transacción de la venta.
-    ...(v.pendingOrderId ? { pendingSaleId: v.pendingOrderId, ...(v.pendingOrderVersion != null ? { expectedPendingSaleVersion: v.pendingOrderVersion } : {}) } : {}),
+    ...(v.pendingOrderId ? { pendingSaleId: v.pendingOrderId, ...((v.pendingOrderVersion !== null && v.pendingOrderVersion !== undefined) ? { expectedPendingSaleVersion: v.pendingOrderVersion } : {}) } : {}),
     change: v.change,
     valueDelivery: v.delivery,
     // Propina voluntaria fuera de totalProductsPrice; el back cobra neto + domicilio + propina.

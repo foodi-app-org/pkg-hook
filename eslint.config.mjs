@@ -50,6 +50,8 @@ export default defineConfig([
 
       // TypeScript-specific rules (ELIMINAR)
       '@typescript-eslint/no-explicit-any': 'off',
+      // `const { campo, ...resto }` es la forma de omitir campos; los argumentos con `_` se conservan por compatibilidad
+      '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true, argsIgnorePattern: '^_' }],
 
       // JavaScript hygiene
       eqeqeq: 'error',

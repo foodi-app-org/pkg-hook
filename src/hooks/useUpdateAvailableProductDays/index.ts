@@ -84,6 +84,7 @@ interface EditableAvailabilityState {
 /**
  * Builds the editable state from the availability records.
  * @param records
+ * @returns Estado editable de disponibilidad.
  */
 const buildStateFromRecords = (
   records: AvailableProductRecord[] | null | undefined
@@ -126,6 +127,7 @@ const buildStateFromRecords = (
  * This prevents the editing state from resetting when the parent
  * creates a new array containing exactly the same records.
  * @param records
+ * @returns Firma estable de los registros.
  */
 const getRecordsSignature = (
   records: AvailableProductRecord[] | null | undefined
@@ -153,6 +155,7 @@ const getRecordsSignature = (
  * - Refreshes active Apollo queries after a successful mutation.
  *
  * @param params - Product, store and current availability records.
+ * @returns Disponibilidad editable y sus acciones.
  */
 export const useUpdateAvailableProductDays = (
   params: UseUpdateAvailableProductDaysParams = {}

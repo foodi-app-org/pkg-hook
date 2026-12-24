@@ -2,6 +2,7 @@ import { gql, useQuery } from '@apollo/client'
 import { useMemo } from 'react'
 
 import { normalizeWeeklyStock } from './helpers'
+
 import type { WeeklyStockMovement, WeeklyStockWire } from './helpers'
 export type { WeeklyStockMovement, WeeklyComparisonStatus } from './helpers'
 

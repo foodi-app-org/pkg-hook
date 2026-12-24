@@ -245,6 +245,12 @@ export function usePendingSaleRefunds (limit = 50, enabled = true) {
   return { pending: data?.getPendingSaleRefunds ?? [], loading, error, refetch }
 }
 
+/**
+ * Devoluciones de una venta: vista previa, historial y acciones.
+ * @param saleReference Referencia de la venta.
+ * @param enabled Activa las consultas.
+ * @returns Datos, estado y acciones.
+ */
 export function useSaleRefunds(saleReference: string, enabled = true) {
   const sale = saleReference.trim()
   const isActive = enabled && sale.length > 0

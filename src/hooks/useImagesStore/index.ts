@@ -40,7 +40,7 @@ const writeStoreField = (cache: ApolloCache<unknown>, field: 'Image' | 'banner',
           refs.push(existing)
           return existing
         }
-        return existing != null && typeof existing === 'object' ? { ...(existing as Record<string, unknown>), [field]: value } : existing
+        return (existing !== null && existing !== undefined) && typeof existing === 'object' ? { ...(existing as Record<string, unknown>), [field]: value } : existing
       }
     }
   })

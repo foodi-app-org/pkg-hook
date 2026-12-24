@@ -19,7 +19,7 @@ const calculateSalesByMonth = (salesData: { pDatCre: string; totalProductsPrice:
       const mes = new Date(value.pDatCre).getMonth()
       // Prefer the discount-aware net income; fall back to the gross total for
       // legacy rows that predate the netTotal column.
-      const income = value?.netTotal != null ? Number(value.netTotal) : Number(value.totalProductsPrice ?? 0)
+      const income = (value?.netTotal !== null && value?.netTotal !== undefined) ? Number(value.netTotal) : Number(value.totalProductsPrice ?? 0)
       result[mes].totalProductsPrice += Number.isFinite(income) ? income : 0
     })
 
@@ -130,7 +130,7 @@ const getUniqueYears = (salesData: SaleData[] = []): number[] => {
   return years.sort((a, b) => b - a);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+ 
 export const useChartData = (_: { year?: number }) => {
   const { data, loading } = useQuery(GET_ALL_SALES);
   const [chartType, setChartType] = useState<string>('Line');

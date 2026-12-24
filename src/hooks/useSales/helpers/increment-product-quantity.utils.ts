@@ -16,6 +16,7 @@ import type { SendNotificationFn } from 'typesdefs';
  * @param {Object[]} params.productsFood - Source products list
  * @param {Function} params.sendNotification - Notification handler
  *
+ * @param params.ownReservation Unidades ya reservadas por esta orden.
  * @returns {Object} Updated state
  */
 export const incrementProductQuantity = ({

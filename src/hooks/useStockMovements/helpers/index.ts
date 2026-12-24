@@ -33,7 +33,11 @@ interface DateRange {
   to?: string
 }
 
-/** Parses a "YYYY-MM-DD" key into a LOCAL Date (noon avoids DST edges). */
+/**
+ * Parses a "YYYY-MM-DD" key into a LOCAL Date (noon avoids DST edges).
+ * @param key Fecha `YYYY-MM-DD`.
+ * @returns Fecha local o `null` si no es válida.
+ */
 const parseDateKey = (key: string): Date | null => {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(key)
   if (!match) return null

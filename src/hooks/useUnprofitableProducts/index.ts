@@ -35,6 +35,7 @@ export interface UseUnprofitableProductsOptions {
  * Products the server's single profitability engine flags as not profitable (loss, break-even or
  * below the target margin), largest loss first. Requires `finance.read`.
  *
+ * @param options Filtro, límite y omisión de la consulta.
  * @returns A tuple `[result | null, { loading, error, refetch }]`.
  */
 export const useUnprofitableProducts = (options: UseUnprofitableProductsOptions = {}) => {

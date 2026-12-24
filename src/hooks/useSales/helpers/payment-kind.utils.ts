@@ -35,7 +35,7 @@ export const paymentChangeForMutation = <T>(
 ): number => kind === 'cash' ? convert(change) : 0
 
 export const hasUnresolvedChange = (kind: PaymentKind, change: unknown): boolean => {
-  if (kind !== 'unknown' || change == null || change === 0) return false
+  if (kind !== 'unknown' || (change === null || change === undefined) || change === 0) return false
   if (typeof change === 'string' && /^(?:0+(?:[.,]0+)?)?$/.test(change.trim())) return false
   return true
 }

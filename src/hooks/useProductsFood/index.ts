@@ -238,6 +238,8 @@ interface UseDeleteProductsFoodOptions {
 
 /**
  * Recalcula el contador del carrito utilizando las cantidades reales.
+ * @param products Productos del carrito.
+ * @returns Total de unidades.
  */
 const calculateCartCounter = (products: any[]): number => {
   return products.reduce((total, product) => {
@@ -255,6 +257,8 @@ const calculateCartCounter = (products: any[]): number => {
  * Elimina un producto de la cookie del carrito.
  *
  * No modifica otras propiedades del estado persistido.
+ * @param pId Producto que se quita.
+ * @returns `true` si se actualizó la cookie.
  */
 const removeProductFromSalesCookie = (pId: string): boolean => {
   const cookieKey = process.env.NEXT_LOCAL_SALES_STORE
@@ -326,6 +330,10 @@ const removeProductFromSalesCookie = (pId: string): boolean => {
  * 3. Limpieza de cookie cuando se elimina.
  * 4. Sincronización con el reducer del carrito.
  * 5. Notificaciones y callback.
+ * @param root0 Opciones del hook.
+ * @param root0.sendNotification Muestra una notificación.
+ * @param root0.onSuccess Se llama al terminar bien.
+ * @returns Función de actualización y su estado.
  */
 export const useDeleteProductsFood = ({
   sendNotification = (args) => args,
@@ -606,7 +614,12 @@ interface GetOneProductState {
 }
 type ProductQueryResult = QueryResult<any, OperationVariables>
 
-/** Con `fetchOnlyProduct` devuelve la consulta de Apollo; sin él, recibe el producto y trae también sus extras. */
+/**
+ * Con `fetchOnlyProduct` devuelve la consulta de Apollo; sin él, recibe el producto y trae también sus extras.
+ * @param options Opciones de la consulta.
+ * @param options.fetchOnlyProduct Devuelve la consulta de Apollo.
+ * @returns Función de consulta y estado del producto.
+ */
 export function useGetOneProductsFood(options: { fetchOnlyProduct: true }): [LazyQueryExecFunction<any, OperationVariables>, GetOneProductState]
 export function useGetOneProductsFood(options?: { fetchOnlyProduct?: false }): [(food: Pick<Product, 'pId'>) => Promise<ProductQueryResult | undefined>, GetOneProductState]
 export function useGetOneProductsFood({ fetchOnlyProduct = false }: UseGetOneProductsFoodOptions = {}) {

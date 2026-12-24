@@ -572,7 +572,15 @@ interface WhatsappMessageNoticeOptions {
   onMessage: (message: WhatsappIncomingMessage) => void
 }
 
-/** Realtime notices of one type for the store's WhatsApp. Only for whoever manages it. */
+/**
+ * Realtime notices of one type for the store's WhatsApp. Only for whoever manages it.
+ * @param root0
+ * @param root0.eventType
+ * @param root0.storeId
+ * @param root0.skip
+ * @param root0.onMessage
+ * @returns Estado de la conexión en tiempo real.
+ */
 const useWhatsappMessageNotices = ({ eventType, storeId, skip, onMessage }: WhatsappMessageNoticeOptions) => {
   const client = useApolloClient()
   const [realtime, setRealtime] = useState<WhatsappRealtimeState>('idle')

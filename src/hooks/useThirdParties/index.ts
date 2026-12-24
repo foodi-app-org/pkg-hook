@@ -92,6 +92,7 @@ export const NO_TAX_RESPONSIBILITIES: ThirdPartyTaxFlags = {
 /**
  * Campos que acepta ThirdPartyInput: nunca reenviar campos de lectura (lección RT-08-01).
  * @param value
+ * @returns Datos admitidos por `ThirdPartyInput`.
  */
 export const toThirdPartyInput = (value: ThirdPartyInput): ThirdPartyInput => ({
   kind: value.kind,
@@ -136,6 +137,7 @@ export interface UseThirdPartiesArgs {
 /**
  * Paginación en servidor. Los filtros comerciales y el orden activan el directorio con conteos.
  * @param options Criterios de la página solicitada
+ * @returns Terceros, conteos y estado de la consulta.
  */
 export const useThirdParties = (options: UseThirdPartiesArgs = {}) => {
   const { search = '', role = null, status = 'ACTIVE', limit = 50, offset = 0, skip = false,
@@ -229,7 +231,10 @@ export const useThirdParty = (id?: string | null) => {
   }
 }
 
-/** Mutaciones del maestro de terceros. Cada función devuelve { success, message, code, ... } del backend. */
+/**
+ * Mutaciones del maestro de terceros. Cada función devuelve { success, message, code, ... } del backend.
+ * @returns Mutaciones y su estado.
+ */
 export const useThirdPartyMutations = () => {
   const refetchQueries = ['thirdParties']
   const [create, createState] = useMutation(CREATE_THIRD_PARTY, { refetchQueries })
@@ -240,13 +245,30 @@ export const useThirdPartyMutations = () => {
   return {
     createThirdParty: async (input: ThirdPartyInput, profile?: ThirdPartyTaxFlags & { validFrom?: string | null }) =>
       (await create({ variables: { input: toThirdPartyInput(input), profile: profile ? { ...toFlags(profile), validFrom: profile.validFrom ?? null } : null } })).data?.createThirdParty as ThirdPartyResult & { thirdParty: ThirdParty | null },
-    /** `expectedUpdatedAt`: versión que vio quien edita; si otra persona lo cambió, el servidor responde THIRD_PARTY_CHANGED. */
+    /**
+     * `expectedUpdatedAt`: versión que vio quien edita; si otra persona lo cambió, el servidor responde THIRD_PARTY_CHANGED.
+     * @param id Tercero.
+     * @param input Datos nuevos.
+     * @param expectedUpdatedAt Versión que vio quien edita.
+     * @returns Resultado del servidor.
+     */
     updateThirdParty: async (id: string, input: ThirdPartyInput, expectedUpdatedAt?: string | null) =>
       (await update({ variables: { id, input: toThirdPartyInput(input), expectedUpdatedAt } })).data?.updateThirdParty as ThirdPartyResult & { thirdParty: ThirdParty | null },
-    /** Con asuntos abiertos responde THIRD_PARTY_HAS_PENDING y su detalle; `confirmPending` archiva de todas formas. */
+    /**
+     * Con asuntos abiertos responde THIRD_PARTY_HAS_PENDING y su detalle; `confirmPending` archiva de todas formas.
+     * @param id Tercero.
+     * @param confirmPending Archiva aunque haya pendientes.
+     * @returns Resultado del servidor.
+     */
     archiveThirdParty: async (id: string, confirmPending = false) => (await archive({ variables: { id, confirmPending } })).data?.archiveThirdParty as ThirdPartyResult,
     restoreThirdParty: async (id: string) => (await restore({ variables: { id } })).data?.restoreThirdParty as ThirdPartyResult,
-    /** `correctsVersionId`: corrige la última versión (si ninguna factura la usó) en lugar de programar otra. */
+    /**
+     * `correctsVersionId`: corrige la última versión (si ninguna factura la usó) en lugar de programar otra.
+     * @param thirdPartyId Tercero.
+     * @param input Perfil tributario y vigencia.
+     * @param correctsVersionId Versión que se corrige.
+     * @returns Resultado del servidor.
+     */
     scheduleTaxProfile: async (thirdPartyId: string, input: ThirdPartyTaxFlags & { validFrom: string, reason: string }, correctsVersionId?: string | null) =>
       (await schedule({ variables: { thirdPartyId, input: { ...toFlags(input), validFrom: input.validFrom, reason: input.reason }, correctsVersionId } })).data?.scheduleThirdPartyTaxProfile as ThirdPartyResult & { profiles: ThirdPartyTaxProfile[] },
     saving: createState.loading || updateState.loading || archiveState.loading || restoreState.loading || scheduleState.loading

@@ -46,8 +46,6 @@ export const useNewStoreOrderSubscription = (
 
     onData: ({ data }) => {
       const order = data.data?.newStoreOrder
-    
-      console.debug('[NewStoreOrder] Received', order)
 
       onOrderReceived(order)
     },
@@ -58,10 +56,6 @@ export const useNewStoreOrderSubscription = (
         graphQLErrors: error.graphQLErrors,
         networkError: error.networkError
       })
-    },
-
-    onComplete: () => {
-      console.info('[NewStoreOrder] Completed')
     }
   })
 }

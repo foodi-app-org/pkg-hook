@@ -1,8 +1,8 @@
 import { useMutation, ApolloError } from '@apollo/client'
-import type { ApolloCache } from '@apollo/client'
 
 import { UPDATE_PRODUCT_CATEGORY } from './queries'
 
+import type { ApolloCache } from '@apollo/client'
 import type { SendNotificationFn } from 'typesdefs'
 
 /** Minimal shape of a product inside `productFoodsAll`. */

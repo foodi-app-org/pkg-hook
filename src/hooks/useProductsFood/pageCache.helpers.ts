@@ -17,6 +17,10 @@ export const isLoadingWithoutData = (loading: boolean, hasData: boolean): boolea
 /**
  * Mientras llega una búsqueda, página o filtro nuevo se conserva la respuesta anterior. Una anterior vacía
  * no sirve: mostraría «sin resultados» antes de saberlo.
+ * @param loading Hay una consulta en curso.
+ * @param data Respuesta actual.
+ * @param previous Respuesta anterior.
+ * @returns Respuesta que se muestra.
  */
 export const keepPreviousPage = <T extends { productFoodsAll?: { data?: unknown[] | null } | null }>(
   loading: boolean, data: T | undefined, previous: T | undefined
