@@ -106,7 +106,6 @@ import { usePendingOrders } from './usePendingOrders'
 import type { PendingOrder, CreatePendingOrderParams, PendingOrderCustomer } from './types/pending-orders.types'
 
 import type { AlertBoxType, Product, ExtProductFoodOptional, ExtProductFoodsAll } from 'typesdefs'
-import { useManageQueryParams } from '../useManageQueryParams'
 import { stripTypename } from '@apollo/client/utilities'
 export { SalesActionTypes } from './helpers/constants'
 export type { DiscountPolicy } from './helpers/discount-policy.utils'
@@ -134,7 +133,6 @@ export const useSales = ({
   const savedSale = Cookies.get(keyToSaveData)
   const saveDataState = useMemo(() => JSON.parse(savedSale ?? '[]'), [savedSale])
   const domain = getCurrentDomain()
-  const { handleQuery } = useManageQueryParams()
 
   const [loadingSale, setLoadingSale] = useState(false)
   const [delivery, setDelivery] = useState<boolean>(false)
@@ -1691,7 +1689,6 @@ export const useSales = ({
     // Cash lifecycle is synchronized by its WebSocket; no full cash fetch after a confirmed sale.
     settledCart.current = cartSignature(removalContext.current.cart)
     try { onSaleSuccess({code:reference}) } catch { /* sale already committed */ }
-    try { handleQuery('sale',reference) } catch { /* sale already committed */ }
   }
   const executeControlledSale = async (attempt:NonNullable<typeof attemptRef.current>, retry:boolean) => {
     if(saleSubmissionLock.current || cashScopeRef.current!==attempt.marker.storeId || cashControl.access?.actorId!==attempt.marker.actorId) return
@@ -1993,7 +1990,6 @@ export const useSales = ({
             onSaleSuccess({
               code: code
             })
-            handleQuery('sale', code)
           }
         }
         setLoadingSale(false)
