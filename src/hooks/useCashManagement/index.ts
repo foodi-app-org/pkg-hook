@@ -4,7 +4,7 @@ import * as Q from './queries'
 
 import type {CashContext,CashRegister,CashSession,CashMovement,CashReport,FinancialMethod,SalePaymentEvidence,CashSchemaStatus,CashUnlinkedSales} from './types'
 import type {DocumentNode} from 'graphql'
-export * from './types';export * from './queries';export * from './subscriptions';export * from './useCashPOS';export * from './useCashRealtime'
+export * from './types';export * from './queries';export * from './subscriptions';export * from './useCashPOS';export * from './useCashRealtime';export * from './useRefreshOnSales'
 export * from './useCashSessionPaymentPolicy'
 const options={fetchPolicy:'no-cache' as const,notifyOnNetworkStatusChange:true,context:{queryDeduplication:false}}
 export const useCashContext=(enabled=true)=>useQuery<{cashManagementContext:CashContext}>(Q.CASH_CONTEXT,{...options,skip:!enabled})

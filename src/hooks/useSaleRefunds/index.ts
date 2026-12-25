@@ -8,6 +8,7 @@ import { runRefundOperation } from './errors'
 import type { ApolloClient } from '@apollo/client'
 
 export * from './errors'
+export * from './useRefundCashOptions'
 
 export type RefundScope = 'FULL_REMAINING' | 'SELECTED'
 export type RefundDisposition = 'RESTOCK' | 'DAMAGED' | 'NO_STOCK'
