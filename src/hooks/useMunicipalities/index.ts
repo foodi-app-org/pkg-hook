@@ -31,14 +31,15 @@ export function useMunicipalitySearch (search: string, limit = 12): { municipali
 /**
  * Resuelve el nombre de un municipio guardado por su código DIVIPOLA (p. ej. al editar un tercero).
  * @param code Código DIVIPOLA.
- * @returns Municipio encontrado y estado de carga.
+ * @returns Municipio encontrado y estado de la consulta.
  */
-export function useMunicipality (code: string | null | undefined): { municipality: Municipality | null, loading: boolean } {
+export function useMunicipality (code: string | null | undefined): { municipality: Municipality | null, loading: boolean, error: boolean, refetch: () => Promise<unknown> } {
   const value = (code ?? '').trim()
-  const { data, loading } = useQuery<{ searchMunicipalities: Municipality[] }>(SEARCH_MUNICIPALITIES, {
+  const { data, loading, error, refetch } = useQuery<{ searchMunicipalities: Municipality[] }>(SEARCH_MUNICIPALITIES, {
     variables: { code: value },
     skip: !/^\d{5}$/.test(value),
-    fetchPolicy: 'cache-first'
+    fetchPolicy: 'cache-first',
+    notifyOnNetworkStatusChange: true
   })
-  return { municipality: data?.searchMunicipalities?.[0] ?? null, loading }
+  return { municipality: data?.searchMunicipalities?.[0] ?? null, loading, error: Boolean(error), refetch }
 }

@@ -34,6 +34,7 @@ const KNOWN_CODES: Record<string, string> = {
   CANCELLATION_PROVIDER_NOT_CONFIRMED: 'Primero debe confirmarse la devolución con el comprobante del operador.',
   CANCELLATION_CREDIT_NOTE_NOT_DUE: 'La nota crédito se registra cuando la cancelación está cerrada financieramente.',
   CANCELLATION_CREDIT_NOTE_ALREADY_ISSUED: 'La cancelación ya tiene otra nota crédito registrada.',
+  CANCELLATION_CREDIT_NOTE_AUTOMATIC: 'El sistema expide la nota de esta venta. No registres otra: revisa su estado en la venta.',
   CANCELLATION_ALREADY_REQUESTED: 'Ya existe una cancelación de esta venta. Resuélvela antes de iniciar otra.',
   CANCELLATION_INVALID_INPUT: 'Revisa los datos: hay un campo obligatorio vacío o una fecha inválida.'
 }
