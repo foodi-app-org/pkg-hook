@@ -83,6 +83,10 @@ export const DISCONNECT_WHATSAPP_SESSION = gql`
   mutation disconnectWhatsappSession($id: ID!) { disconnectWhatsappSession(id: $id) { ${SENDER_FIELDS} } }
 `
 
+export const CANCEL_WHATSAPP_LINK = gql`
+  mutation cancelWhatsappLink($id: ID!) { cancelWhatsappLink(id: $id) { ${SENDER_FIELDS} } }
+`
+
 export const RECONNECT_WHATSAPP_SESSION = gql`
   mutation reconnectWhatsappSession($id: ID!) { reconnectWhatsappSession(id: $id) { ${SENDER_FIELDS} } }
 `
@@ -223,6 +227,19 @@ export const isWhatsappSessionInProgress = (sender: Pick<WhatsappSender, 'phase'
 }
 
 /**
+ * True while linking can be given up: in progress and no phone accepted yet.
+ * A linked session that is recovering is not an attempt to link, and older
+ * services (which do not report `linked`) cannot cancel.
+ * @param sender Session as returned by the backend.
+ * @returns Whether to offer "cancel".
+ */
+export const canCancelWhatsappLink = (sender: Pick<WhatsappSender, 'phase' | 'status' | 'linked' | 'qr' | 'canManage'> | null): boolean => {
+  if (!sender?.canManage || !isWhatsappSessionInProgress(sender) || sender.phase === 'authenticated') return false
+  // A QR on a linked session: WhatsApp rejected its credentials, it is being linked again.
+  return sender.linked === false || (sender.linked === true && Boolean(sender.qr))
+}
+
+/**
  * WhatsApp senders available to the user in the active store
  * ("Mi WhatsApp" and, with permission, "WhatsApp del comercio").
  *
@@ -296,6 +313,7 @@ export const useWhatsappSessionActions = () => {
   const options = { refetchQueries: ['whatsappSenders'], errorPolicy: 'none' as const }
   const [linkMutation, linkState] = useMutation(LINK_WHATSAPP_SESSION, options)
   const [disconnectMutation, disconnectState] = useMutation(DISCONNECT_WHATSAPP_SESSION, options)
+  const [cancelMutation, cancelState] = useMutation(CANCEL_WHATSAPP_LINK, options)
   const [reconnectMutation, reconnectState] = useMutation(RECONNECT_WHATSAPP_SESSION, options)
 
   return {
@@ -308,6 +326,16 @@ export const useWhatsappSessionActions = () => {
      */
     disconnect: async (id: string): Promise<WhatsappSender> =>
       (await disconnectMutation({ variables: { id } })).data.disconnectWhatsappSession,
+    /**
+     * Gives up linking. If the phone had already accepted the code it stays
+     * linked and `notice` says so.
+     * @param id Session id.
+     * @returns Updated session.
+     */
+    cancel: async (id: string): Promise<WhatsappSender> =>
+      (await cancelMutation({ variables: { id } })).data.cancelWhatsappLink,
+    /** Apart from `loading`: linking can be cancelled while its request is still running. */
+    cancelling: cancelState.loading,
     reconnect: async (id: string): Promise<WhatsappSender> =>
       (await reconnectMutation({ variables: { id } })).data.reconnectWhatsappSession,
     loading: linkState.loading || disconnectState.loading || reconnectState.loading

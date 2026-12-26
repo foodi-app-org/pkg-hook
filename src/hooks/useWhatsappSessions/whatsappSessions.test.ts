@@ -12,6 +12,7 @@ import {
   createOutgoingMessageFilter,
   openWhatsappRealtime,
   WHATSAPP_INCOMING_MESSAGES,
+  canCancelWhatsappLink,
   isWhatsappSessionInProgress,
   whatsappRealtimeRetryDelay
 } from './index'
@@ -32,6 +33,22 @@ describe('useWhatsappSessions · tiempo real', () => {
     accept({ storeId: 'store-a', eventType: 'STATUS_CHANGED', sequence: 40 })
     expect(accept({ storeId: 'store-a', eventType: 'READY', sequence: null })).toBe(true)
     expect(accept({ storeId: 'store-a', eventType: 'STATUS_CHANGED', sequence: 1 })).toBe(true)
+  })
+
+  it('cancelar: solo mientras se vincula y antes de que el teléfono acepte', () => {
+    const base = { status: 'connecting', linked: false, qr: null, canManage: true } as const
+    for (const phase of ['queued', 'starting', 'qr_required', 'reconnecting'] as const) {
+      expect(canCancelWhatsappLink({ ...base, phase })).toBe(true)
+      expect(canCancelWhatsappLink({ ...base, phase, canManage: false })).toBe(false)
+      // Linked and recovering, or an older service that does not say.
+      expect(canCancelWhatsappLink({ ...base, phase, linked: true })).toBe(false)
+      expect(canCancelWhatsappLink({ ...base, phase, linked: null })).toBe(false)
+    }
+    for (const phase of ['stopped', 'authenticated', 'ready', 'reauth_required', 'error'] as const) {
+      expect(canCancelWhatsappLink({ ...base, phase })).toBe(false)
+    }
+    expect(canCancelWhatsappLink({ ...base, phase: 'qr_required', linked: true, qr: 'QR' })).toBe(true)
+    expect(canCancelWhatsappLink(null)).toBe(false)
   })
 
   it('reconexión con backoff acotado', () => {
