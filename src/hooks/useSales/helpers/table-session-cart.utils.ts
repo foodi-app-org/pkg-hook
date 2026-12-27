@@ -22,8 +22,8 @@ export interface TableSessionCartItem {
   orderNumber?: number
   extras?: Array<{ exPid: string; name: string; unitPrice: string; quantity: number }> | null
   optionals?: unknown
-  /** Producto del catálogo: solo se usan sus campos fiscales (TAX-3). */
-  product?: { taxCode?: string | null; priceIncludesTax?: boolean | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null
+  /** Producto del catálogo: solo se usan sus campos fiscales (TAX-3) y su unidad de medida. */
+  product?: { measureUnit?: string | null; taxCode?: string | null; priceIncludesTax?: boolean | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null
 }
 
 export interface TableSessionCartProduct {
@@ -42,6 +42,8 @@ export interface TableSessionCartProduct {
   dataOptional: unknown[]
   /** Marks the line as coming from a table tab (the UI can lock edits). */
   fromTableSession: true
+  /** Unidad de medida del catálogo; null = sin indicar. */
+  measureUnit: string | null
   /** TAX-3: null = hereda de la tienda (se resuelve en useSales con withCartTaxes). */
   taxCode: string | null
   priceIncludesTax: boolean | null
@@ -90,6 +92,7 @@ export const tableSessionToCart = (items: readonly TableSessionCartItem[]): Tabl
       dataExtra: [],
       dataOptional: [],
       fromTableSession: true,
+      measureUnit: item.product?.measureUnit ?? null,
       taxCode: item.product?.taxCode ?? null,
       priceIncludesTax: item.product?.priceIncludesTax ?? null,
       ...effectiveTaxFields(item.product)

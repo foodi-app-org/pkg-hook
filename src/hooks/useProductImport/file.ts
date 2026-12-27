@@ -39,6 +39,16 @@ export class ProductImportFileError extends Error {
   }
 }
 
+/** Lo que cambia entre importaciones (productos, proveedores): qué columnas se reconocen, el tope de filas y los textos. */
+export interface ImportFileProfile {
+  /** Cuántos encabezados de la fila corresponden a un campo del sistema. */
+  recognizedHeaders: (row: readonly string[]) => number
+  maxRows: number
+  messages: Partial<Record<ProductImportFileErrorCode, string>>
+  /** Fila de ejemplo de una plantilla: se descarta con aviso. */
+  isExample?: (row: readonly string[]) => boolean
+}
+
 /** Lo mínimo de `File` que se necesita; permite probar sin navegador. */
 export interface ProductImportFileSource {
   name: string
@@ -99,9 +109,9 @@ const countOutsideQuotes = (line: string, separator: string): number => {
 }
 
 // El separador es el que aparece en el encabezado y se repite igual en más filas. Encima puede haber títulos.
-export const detectCsvSeparator = (text: string): string => {
+export const detectCsvSeparator = (text: string, profile: ImportFileProfile = PRODUCT_FILE_PROFILE): string => {
   const lines = text.split(/\r\n|\n|\r/).filter(line => line.trim() !== '').slice(0, HEADER_SEARCH_ROWS)
-  const named = lines.findIndex(line => SEPARATORS.some(separator => looksLikeHeader(parseCsvText(line, separator)[0] ?? [])))
+  const named = lines.findIndex(line => SEPARATORS.some(separator => looksLikeHeader(parseCsvText(line, separator)[0] ?? [], profile)))
   const start = named >= 0 ? named : Math.max(0, lines.findIndex(line => SEPARATORS.some(separator => countOutsideQuotes(line, separator) > 0)))
   lines.splice(0, start)
   const header = lines[0]
@@ -167,10 +177,29 @@ const sheetCellText = (cell: XLSX.CellObject | undefined): string => {
 
 const TEMPLATE_HELP_SHEETS: readonly string[] = ['Opciones', 'Instrucciones']
 
+/** Holgura de sobra para filas en blanco y títulos: el máximo de productos se comprueba después, con las filas llenas. */
+const MAX_SHEET_ROWS = PRODUCT_IMPORT_MAX_ROWS * 5
+const MAX_SHEET_COLUMNS = 500
+/**
+ * Rango con datos de verdad: algunos programas declaran la hoja entera (17.000 millones de celdas) con dos filas escritas.
+ * @param sheet Hoja leída del archivo.
+ * @returns {XLSX.Range} Rango de celdas con contenido.
+ */
+const usedRange = (sheet: XLSX.WorkSheet): XLSX.Range => {
+  const range: XLSX.Range = { s: { r: Infinity, c: Infinity }, e: { r: 0, c: 0 } }
+  for (const key of Object.keys(sheet)) {
+    if (key.startsWith('!')) {continue}
+    const { r, c } = XLSX.utils.decode_cell(key)
+    range.s.r = Math.min(range.s.r, r); range.s.c = Math.min(range.s.c, c); range.e.r = Math.max(range.e.r, r); range.e.c = Math.max(range.e.c, Math.min(c, MAX_SHEET_COLUMNS))
+  }
+  return Number.isFinite(range.s.r) ? range : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } }
+}
+
 const readWorkbook = (bytes: Uint8Array): { table: string[][], sheetName: string, warnings: string[] } => {
   let workbook: XLSX.WorkBook
   try {
-    workbook = XLSX.read(bytes, { type: 'array', cellText: true, cellNF: true, cellDates: false })
+    // Un tope de filas al leer: una hoja que se expande de más no puede congelar el navegador. El límite exacto se avisa después.
+    workbook = XLSX.read(bytes, { type: 'array', cellText: true, cellNF: true, cellDates: false, sheetRows: MAX_SHEET_ROWS })
   } catch {
     throw new ProductImportFileError('UNREADABLE')
   }
@@ -178,7 +207,7 @@ const readWorkbook = (bytes: Uint8Array): { table: string[][], sheetName: string
   const sheetName = withData[0]
   if (sheetName === undefined) {throw new ProductImportFileError('EMPTY')}
   const sheet = workbook.Sheets[sheetName]
-  const range = XLSX.utils.decode_range(sheet['!ref'] ?? 'A1')
+  const range = usedRange(sheet)
   const table: string[][] = []
   for (let r = 0; r <= range.e.r; r += 1) {
     const row: string[] = []
@@ -207,32 +236,37 @@ const lastFilled = (row: readonly string[]): number => {
 // Muchos inventarios traen el nombre del negocio o la fecha encima: el encabezado es la primera fila con dos o más
 // columnas reconocidas. Si ninguna lo es, se conserva la primera fila con datos.
 const HEADER_SEARCH_ROWS = 20
-const looksLikeHeader = (row: readonly string[]): boolean => suggestColumnMapping(row).mapping.filter(field => field !== null).length >= 2
-const findHeaderRow = (table: readonly string[][], firstRow: number): number => {
-  const found = table.slice(firstRow, firstRow + HEADER_SEARCH_ROWS).findIndex(looksLikeHeader)
+const PRODUCT_FILE_PROFILE: ImportFileProfile = {
+  recognizedHeaders: row => suggestColumnMapping(row).mapping.filter(field => field !== null).length, maxRows: PRODUCT_IMPORT_MAX_ROWS, messages: {}, isExample: isTemplateExample
+}
+const looksLikeHeader = (row: readonly string[], profile: ImportFileProfile): boolean => profile.recognizedHeaders(row) >= 2
+const findHeaderRow = (table: readonly string[][], firstRow: number, profile: ImportFileProfile): number => {
+  const found = table.slice(firstRow, firstRow + HEADER_SEARCH_ROWS).findIndex(row => looksLikeHeader(row, profile))
   return found < 0 ? firstRow : firstRow + found
 }
 
 /**
  * Lee un archivo .xlsx, .xls o .csv y devuelve encabezados y filas como texto.
  * @param file Archivo elegido por el usuario.
+ * @param profile Qué se importa; por defecto, productos.
  * @returns Encabezados, filas con su número real y advertencias de lectura.
  * @throws {ProductImportFileError} Tipo no admitido, tamaño, archivo vacío, sin encabezados, sin filas o más de 20.000.
  */
-export const parseProductImportFile = async (file: ProductImportFileSource): Promise<ParsedProductImportFile> => {
+export const parseProductImportFile = async (file: ProductImportFileSource, profile: ImportFileProfile = PRODUCT_FILE_PROFILE): Promise<ParsedProductImportFile> => {
+  const failure = (code: ProductImportFileErrorCode) => new ProductImportFileError(code, profile.messages[code])
   const extension = extensionOf(file.name)
-  if (!PRODUCT_IMPORT_EXTENSIONS.includes(extension)) {throw new ProductImportFileError('UNSUPPORTED_TYPE')}
-  if (file.size > PRODUCT_IMPORT_MAX_BYTES) {throw new ProductImportFileError('TOO_LARGE')}
-  if (file.size === 0) {throw new ProductImportFileError('EMPTY')}
+  if (!PRODUCT_IMPORT_EXTENSIONS.includes(extension)) {throw failure('UNSUPPORTED_TYPE')}
+  if (file.size > PRODUCT_IMPORT_MAX_BYTES) {throw failure('TOO_LARGE')}
+  if (file.size === 0) {throw failure('EMPTY')}
 
   let bytes: Uint8Array
   try {
     bytes = new Uint8Array(await file.arrayBuffer())
   } catch {
-    throw new ProductImportFileError('UNREADABLE')
+    throw failure('UNREADABLE')
   }
-  if (bytes.length === 0) {throw new ProductImportFileError('EMPTY')}
-  if (bytes.length > PRODUCT_IMPORT_MAX_BYTES) {throw new ProductImportFileError('TOO_LARGE')}
+  if (bytes.length === 0) {throw failure('EMPTY')}
+  if (bytes.length > PRODUCT_IMPORT_MAX_BYTES) {throw failure('TOO_LARGE')}
 
   const warnings: string[] = []
   let table: string[][]
@@ -246,20 +280,20 @@ export const parseProductImportFile = async (file: ProductImportFileSource): Pro
     warnings.push(...read.warnings)
   } else {
     const { text, encoding } = decodeProductImportText(bytes)
-    if (text.includes('\u0000')) {throw new ProductImportFileError(extension === '.csv' ? 'UNSUPPORTED_TYPE' : 'UNREADABLE')}
-    if (extension !== '.csv' && !isDelimitedText(text)) {throw new ProductImportFileError('UNREADABLE')}
+    if (text.includes('\u0000')) {throw failure(extension === '.csv' ? 'UNSUPPORTED_TYPE' : 'UNREADABLE')}
+    if (extension !== '.csv' && !isDelimitedText(text)) {throw failure('UNREADABLE')}
     if (encoding === 'windows-1252') {warnings.push('El archivo no está guardado en UTF-8. Se leyó con la codificación de Excel para Windows; revisa que las tildes y la ñ se vean bien.')}
     if (extension !== '.csv') {warnings.push('El archivo tiene extensión de Excel pero su contenido es texto separado por delimitadores. Se leyó como CSV.')}
-    table = parseCsvText(text, detectCsvSeparator(text)).map(row => row.map(cell => cell.trim()))
+    table = parseCsvText(text, detectCsvSeparator(text, profile)).map(row => row.map(cell => cell.trim()))
   }
 
   const firstRow = table.findIndex(row => lastFilled(row) >= 0)
-  if (firstRow < 0) {throw new ProductImportFileError('EMPTY')}
-  const headerIndex = findHeaderRow(table, firstRow)
+  if (firstRow < 0) {throw failure('EMPTY')}
+  const headerIndex = findHeaderRow(table, firstRow, profile)
   if (headerIndex > firstRow) {warnings.push(`Los nombres de las columnas están en la fila ${headerIndex + 1}. Lo que hay encima no se importa.`)}
   const headerRow = table[headerIndex]
   const named = headerRow.filter(cell => cell !== '')
-  if (named.every(cell => NUMERIC_ONLY.test(cell))) {throw new ProductImportFileError('NO_HEADERS')}
+  if (named.every(cell => NUMERIC_ONLY.test(cell))) {throw failure('NO_HEADERS')}
 
   const rows: string[][] = []
   const rowNumbers: number[] = []
@@ -268,13 +302,13 @@ export const parseProductImportFile = async (file: ProductImportFileSource): Pro
   for (let index = headerIndex + 1; index < table.length; index += 1) {
     const filled = lastFilled(table[index]) + 1
     if (filled === 0) {continue}
-    if (isTemplateExample(table[index])) { exampleRow = index + 1; continue }
+    if (profile.isExample?.(table[index])) { exampleRow = index + 1; continue }
     width = Math.max(width, filled)
     rows.push(table[index])
     rowNumbers.push(index + 1)
-    if (rows.length > PRODUCT_IMPORT_MAX_ROWS) {throw new ProductImportFileError('TOO_MANY_ROWS')}
+    if (rows.length > profile.maxRows) {throw failure('TOO_MANY_ROWS')}
   }
-  if (rows.length === 0) {throw new ProductImportFileError('NO_ROWS')}
+  if (rows.length === 0) {throw failure('NO_ROWS')}
   if (exampleRow !== null) {warnings.push(`La fila ${exampleRow} es el ejemplo de la plantilla y no se importará.`)}
 
   const headers = Array.from({ length: width }, (_, index) => headerRow[index] || `Columna ${index + 1}`)
@@ -354,19 +388,31 @@ export const missingProductImportFields = (mapping: ProductImportColumnMapping):
   PRODUCT_IMPORT_FIELDS.map(field => field.key).filter(key => !mapping.includes(key))
 
 /**
+ * Asocia cada encabezado con un campo por sus sinónimos (ya normalizados). Un campo se asigna a una sola columna.
+ * @param headers Encabezados del archivo.
+ * @param keys Campos, en el orden en que eligen columna.
+ * @param synonyms Sinónimos por campo, del más al menos específico.
+ * @returns Campo por columna; null = no reconocida.
+ */
+export const mapImportColumns = <Key extends string>(headers: readonly string[], keys: readonly Key[], synonyms: Readonly<Record<Key, readonly string[]>>): Array<Key | null> => {
+  const normalized = headers.map(normalizeHeader)
+  const mapping: Array<Key | null> = headers.map(() => null)
+  for (const key of keys) {
+    for (const synonym of synonyms[key]) {
+      const column = normalized.findIndex((header, index) => header === synonym && mapping[index] === null)
+      if (column >= 0) { mapping[column] = key; break }
+    }
+  }
+  return mapping
+}
+
+/**
  * Propone a qué campo del sistema corresponde cada columna. Un campo se asigna a una sola columna.
  * @param headers Encabezados del archivo.
  * @returns Asociación sugerida, columnas desconocidas y campos sin asociar.
  */
 export const suggestColumnMapping = (headers: readonly string[]): ProductImportMappingSuggestion => {
-  const normalized = headers.map(normalizeHeader)
-  const mapping: ProductImportColumnMapping = headers.map(() => null)
-  for (const { key } of PRODUCT_IMPORT_FIELDS) {
-    for (const synonym of FIELD_SYNONYMS[key]) {
-      const column = normalized.findIndex((header, index) => header === synonym && mapping[index] === null)
-      if (column >= 0) { mapping[column] = key; break }
-    }
-  }
+  const mapping = mapImportColumns(headers, PRODUCT_IMPORT_FIELDS.map(field => field.key), FIELD_SYNONYMS)
   return {
     mapping,
     unknownColumns: mapping.flatMap((field, index) => field === null ? [index] : []),
@@ -437,7 +483,7 @@ const fnv1a = (text: string, seed: number): string => {
 
  // Clave idempotente estable: el mismo archivo con la misma asociación de columnas produce la misma clave,
  // así un reintento o una recarga reanudan el mismo borrador en lugar de crear otro.
-export const productImportKey = (parsed: Pick<ParsedProductImportFile, 'fileName' | 'headers' | 'rows'>, mapping: ProductImportColumnMapping): string => {
+export const productImportKey = (parsed: Pick<ParsedProductImportFile, 'fileName' | 'headers' | 'rows'>, mapping: ReadonlyArray<string | null>, prefix = 'pimp'): string => {
   const content = [parsed.fileName, parsed.headers.join('\u001f'), mapping.map(field => field ?? '').join('\u001f'), ...parsed.rows.map(row => row.join('\u001f'))].join('\u001e')
-  return `pimp-${fnv1a(content, 0x811C9DC5)}${fnv1a(content, 0x01234567)}-${parsed.rows.length}`
+  return `${prefix}-${fnv1a(content, 0x811C9DC5)}${fnv1a(content, 0x01234567)}-${parsed.rows.length}`
 }

@@ -1,6 +1,7 @@
 import { moneyNumber, productMinor } from 'exact-cart-totals'
 
 import { effectiveTaxFields } from './line-tax.utils'
+import { freshMeasureUnit } from './measure-unit.utils'
 import { withOwnReservation } from './own-reservation.utils'
 import { sellableStock } from './sellable-stock.utils'
 
@@ -15,7 +16,7 @@ export const PRICING_CHANGED_MESSAGE = 'Los impuestos o precios cambiaron; revis
 export const isPricingMismatch = (errors: ReadonlyArray<{ type?: string | null } | null> | null | undefined): boolean =>
   Array.isArray(errors) && errors.some(error => error?.type === 'pricing.mismatch')
 
-export type FreshProduct = StockFields & { ProPrice?: unknown; pName?: string | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null | undefined
+export type FreshProduct = StockFields & { ProPrice?: unknown; measureUnit?: string | null; pName?: string | null; taxPreview?: { code?: string | null; included?: boolean | null; source?: string | null } | null } | null | undefined
 
 /** Existencias de un producto, del catálogo o del evento de disponibilidad. */
 export interface StockFields { manageStock?: unknown; stock?: unknown; availableStock?: unknown }
@@ -65,9 +66,21 @@ type RefreshableLine = {
   ProPrice?: unknown
   ProQuantity?: unknown
   free?: boolean
+  measureUnit?: string | null
   effectiveTaxCode?: string | null
   effectiveTaxIncluded?: boolean | null
   unclassifiedTax?: boolean
+}
+
+/**
+ * La misma línea si la unidad de medida no cambió.
+ * @param line Línea del carrito.
+ * @param product Producto recién consultado.
+ * @returns {T} La línea con la unidad vigente.
+ */
+const withUnit = <T extends RefreshableLine>(line: T, product: FreshProduct): T => {
+  const fresh = freshMeasureUnit(product)
+  return 'measureUnit' in fresh && (fresh.measureUnit ?? null) !== (line.measureUnit ?? null) ? { ...line, ...fresh } : line
 }
 
 const freshUnitPrice = (product: FreshProduct): number | null => {
@@ -101,7 +114,7 @@ export const withFreshTaxFields = <T extends RefreshableLine>(
       if (!missing.includes(pId)) missing.push(pId)
       return current
     }
-    const line = withStock(current, product, credit)
+    const line = withUnit(withStock(current, product, credit), product)
     if (line !== current) changed = true
     const fields = effectiveTaxFields(product)
     const unit = freshUnitPrice(product)

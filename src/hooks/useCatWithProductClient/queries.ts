@@ -41,6 +41,7 @@ query getCatProductsWithProductClient($search: String, $min: Int, $max: Int, $ge
         ProHeight
         ProLength
         ProWeight
+        measureUnit
         ProQuantity
         ProOutstanding
         ProDelivery

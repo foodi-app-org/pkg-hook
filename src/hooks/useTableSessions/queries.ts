@@ -52,6 +52,7 @@ export const TABLE_SESSION_FIELDS = gql`
         ProDescuento
         ProDescription
         ProOutstanding
+        measureUnit
         vat
         # TAX-3: el cobro de la mesa resuelve el impuesto con la misma regla del back.
         taxCode

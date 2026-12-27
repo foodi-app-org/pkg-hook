@@ -52,11 +52,11 @@ export const MAX_SERIES_PER_CHART = 4
 
 /**
  * Metrics a derived metric is made of, so the tooltip can show e.g.
- * "margen = utilidad bruta / ingreso". They are requested next to the selection.
+ * "margen = utilidad bruta / (ingreso + domicilios)". They are requested next to the selection.
  */
 export const FINANCIAL_METRIC_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
-  gross_margin: ['gross_profit', 'revenue_ex_tax'],
-  markup: ['gross_profit', 'net_cogs'],
+  gross_margin: ['gross_profit', 'revenue_ex_tax', 'delivery_income'],
+  markup: ['revenue_ex_tax', 'net_cogs'],
   avg_profit_per_sale: ['gross_profit', 'orders'],
   average_ticket: ['gross_sales', 'orders']
 }

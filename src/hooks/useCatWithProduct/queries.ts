@@ -179,6 +179,7 @@ query getCatProductsWithProduct(
         ProHeight
         ProLength
         ProWeight
+        measureUnit
         ProQuantity
         ProOutstanding
         ProDelivery

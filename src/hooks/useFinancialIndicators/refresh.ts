@@ -42,6 +42,8 @@ export const FINANCIAL_QUERY_NAMES = [
   'supplierPayables',
   'supplierPayments',
   'supplierPaymentLedger',
+  'supplierSettlementQuote',
+  'supplierPaymentSettlement',
   'purchaseOrders',
   'purchaseOrder',
   'purchaseOrderSummary',

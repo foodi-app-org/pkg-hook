@@ -27,6 +27,7 @@ const CATALOG: DashboardMetricDefinition[] = [
   def({ id: 'orders', unit: 'COUNT', label: 'Pedidos' }),
   def({ id: 'gross_profit', group: 'PROFITABILITY', label: 'Utilidad bruta', negativeIsBad: true }),
   def({ id: 'revenue_ex_tax', label: 'Ingreso sin impuestos' }),
+  def({ id: 'delivery_income', label: 'Domicilios del comercio' }),
   def({ id: 'gross_margin', group: 'PROFITABILITY', unit: 'PERCENT', additive: false, negativeIsBad: true, label: 'Margen bruto' }),
   def({ id: 'tax_collected', group: 'TAXES' })
 ]
@@ -78,7 +79,7 @@ const trendOf = (patch: Partial<SalesTrend> = {}): SalesTrend => ({
 describe('buildRequestedMetricIds', () => {
   it('keeps the selection order and appends the components of derived metrics', () => {
     expect(buildRequestedMetricIds(['gross_margin', 'net_sales'], CATALOG))
-      .toEqual(['gross_margin', 'net_sales', 'gross_profit', 'revenue_ex_tax'])
+      .toEqual(['gross_margin', 'net_sales', 'gross_profit', 'revenue_ex_tax', 'delivery_income'])
   })
 
   it('drops ids the catalog does not offer and duplicates', () => {

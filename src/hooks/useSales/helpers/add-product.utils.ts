@@ -3,6 +3,7 @@ import { SalesReducerAction, SalesState } from '../types'
 
 import { isStockInsufficient } from './isStockInsufficient'
 import { effectiveTaxFields } from './line-tax.utils'
+import { freshMeasureUnit } from './measure-unit.utils'
 import { recalculateCounter } from './recalculateCounter.utils'
 import { saleLimit, sellableStock } from './sellable-stock.utils'
 
@@ -108,6 +109,8 @@ export const addToCartFunc = ({
       ProQuantity: 1,
       oldQuantity: 1,
       free: false,
+      // Solo para mostrarla en la tarjeta; no interviene en cantidades ni precios.
+      ...((product as { measureUnit?: string | null }).measureUnit ? { measureUnit: (product as { measureUnit?: string | null }).measureUnit } : {}),
       // TAX-3: null = hereda de la tienda (se resuelve en useSales con withCartTaxes).
       taxCode: product.taxCode ?? null,
       priceIncludesTax: product.priceIncludesTax ?? null,
@@ -129,6 +132,7 @@ export const addToCartFunc = ({
 
   newList[productExistIndex] = {
     ...productExist,
+    ...freshMeasureUnit(product),
     genderTags: product.genderTags,
     unitPrice,
     editing: false,

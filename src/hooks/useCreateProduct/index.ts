@@ -394,6 +394,8 @@ export const useCreateProduct = ({
       fId: productData?.fId ?? null,
       idStore,
       pName: productData?.pName ?? formValues?.pName ?? '',
+      // La piden los listados: sin ella la fila quedaría incompleta y el carrito no la mostraría.
+      measureUnit: productData?.measureUnit ?? null,
       getOneTags: null,
       ProPrice: productData?.ProPrice ?? formValues?.ProPrice ?? 0,
       ProBarCode: productData?.ProBarCode ?? formValues?.ProBarCode ?? null,
@@ -580,6 +582,8 @@ export const useCreateProduct = ({
 
         // Cómo consigue el producto (PREPARED | PURCHASED). Sin elegir no se envía.
         ...((values as { supplyType?: string | null }).supplyType ? { supplyType: (values as { supplyType?: string | null }).supplyType } : {}),
+        // En qué se mide cada unidad (gramo, kilogramo…). Opcional: sin elegir no se envía.
+        ...((values as { measureUnit?: string | null }).measureUnit ? { measureUnit: (values as { measureUnit?: string | null }).measureUnit } : {}),
 
         // Inventario (stock, mínimo y máximo) solo cuando se controla.
         ...(checkStock ? { stock, ...stockLimits(values) } : {}),
@@ -824,6 +828,7 @@ export const useCreateProduct = ({
       ...(product.minStock !== undefined ? { minStock: Number(product.minStock ?? 0) || 0 } : {}),
       ...(product.maxStock !== undefined ? { maxStock: product.maxStock === null ? null : Number(product.maxStock) } : {}),
       ...(product.supplyType !== undefined ? { supplyType: product.supplyType } : {}),
+      ...(product.measureUnit !== undefined ? { measureUnit: product.measureUnit } : {}),
       taxCode: product.taxCode ?? '',
       priceIncludesTax: product.priceIncludesTax ?? null
     }))

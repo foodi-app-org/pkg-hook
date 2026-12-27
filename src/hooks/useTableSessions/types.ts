@@ -40,6 +40,8 @@ export interface TableSessionProduct {
   ProDescuento?: number | null
   ProDescription?: string | null
   ProOutstanding?: number | null
+  /** Unidad de medida del catálogo; null = sin indicar. */
+  measureUnit?: string | null
   /** VAT percentage included in the price. */
   vat?: number | null
   /** TAX-3: categoría fiscal propia (null = hereda de la tienda). */

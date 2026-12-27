@@ -168,6 +168,7 @@ query productFoodsAll(
       taxCode
       priceIncludesTax
       supplyType
+      measureUnit
       # H1: impuesto efectivo del back (categoría → actividad → tienda). D-13: source UNCLASSIFIED = sin clasificar.
       taxPreview { code included source }
       pState
@@ -415,6 +416,7 @@ export const UPDATE_PRODUCT_FOOD = gql`
       taxCode
       priceIncludesTax
       supplyType
+      measureUnit
     }
     }
   }
@@ -696,6 +698,7 @@ export const GET_ONE_PRODUCTS_FOOD = gql`
       taxCode
       priceIncludesTax
       supplyType
+      measureUnit
       taxPreview {
         code
         label
@@ -988,6 +991,7 @@ export const GET_ALL_CATEGORIES_WITH_PRODUCT = gql`
         ProHeight
         ProLength
         ProWeight
+        measureUnit
         ProQuantity
         ProOutstanding
         ProDelivery
@@ -1058,6 +1062,7 @@ export const FIND_PRODUCT_BY_BARCODE = gql`
         pName
         pCode
         ProPrice
+        measureUnit
         ProBarCode
         ProDescuento
         ValueDelivery
