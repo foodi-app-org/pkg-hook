@@ -247,6 +247,12 @@ export function usePendingSaleRefunds (limit = 50, enabled = true) {
 }
 
 /**
+ * Un rechazo debe lanzar con su código y su motivo. El cliente de la aplicación usa `errorPolicy: 'all'`, que lo entrega
+ * resuelto y sin datos: parecería un resultado incierto o, al verificar por llave, una devolución que no existe.
+ */
+const rejecting = { errorPolicy: 'none' as const }
+
+/**
  * Devoluciones de una venta: vista previa, historial y acciones.
  * @param saleReference Referencia de la venta.
  * @param enabled Activa las consultas.
@@ -261,9 +267,9 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
   const history = useQuery<{getSaleRefunds: SaleRefundView[]}>(GET_SALE_REFUNDS, {
     variables: { saleReference: sale }, skip: !isActive, fetchPolicy: 'network-only', errorPolicy: 'none'
   })
-  const [request, requestState] = useMutation<{requestSaleRefund:SaleRefundView}, {input:RequestRefundInput}>(REQUEST_SALE_REFUND)
-  const [confirm, confirmState] = useMutation<{confirmExternalSaleRefund:SaleRefundView},{input:ConfirmExternalRefundInput}>(CONFIRM_EXTERNAL_SALE_REFUND)
-  const [cancel, cancelState] = useMutation<{cancelSaleRefund:SaleRefundView},{input:CancelRefundInput}>(CANCEL_SALE_REFUND)
+  const [request, requestState] = useMutation<{requestSaleRefund:SaleRefundView}, {input:RequestRefundInput}>(REQUEST_SALE_REFUND, rejecting)
+  const [confirm, confirmState] = useMutation<{confirmExternalSaleRefund:SaleRefundView},{input:ConfirmExternalRefundInput}>(CONFIRM_EXTERNAL_SALE_REFUND, rejecting)
+  const [cancel, cancelState] = useMutation<{cancelSaleRefund:SaleRefundView},{input:CancelRefundInput}>(CANCEL_SALE_REFUND, rejecting)
   const client = useApolloClient()
   // Also refreshes indicators, order settlement and activity: they changed with the refund.
   const refresh = async () => {
@@ -282,7 +288,7 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
     refresh,
     quote: async (input: RefundQuoteInput): Promise<RefundQuote> => {
       const response = await client.query<{ quoteSaleRefund: RefundQuote }, { input: RefundQuoteInput }>({
-        query: QUOTE_SALE_REFUND, variables: { input }, fetchPolicy: 'no-cache'
+        query: QUOTE_SALE_REFUND, variables: { input }, fetchPolicy: 'no-cache', ...rejecting
       })
       if (!response.data?.quoteSaleRefund) throw new Error('No se pudo calcular la devolución')
       return response.data.quoteSaleRefund
@@ -294,7 +300,7 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
      */
     quoteCash: async (input: RefundCashQuoteInput): Promise<RefundCashQuote> => {
       const response = await client.query<{ quoteSaleRefundCash: RefundCashQuote }, { input: RefundCashQuoteInput }>({
-        query: QUOTE_SALE_REFUND_CASH, variables: { input }, fetchPolicy: 'no-cache'
+        query: QUOTE_SALE_REFUND_CASH, variables: { input }, fetchPolicy: 'no-cache', ...rejecting
       })
       if (!response.data?.quoteSaleRefundCash) throw new Error('No se pudo calcular el efectivo a entregar')
       return response.data.quoteSaleRefundCash
@@ -307,7 +313,7 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
     cashOptions: async (input: RefundCashOptionsInput): Promise<RefundCashOption[]> => {
       const { saleReference: reference, scope, items, defaultDisposition } = input
       const response = await client.query<{ getRefundCashOptions: RefundCashOption[] }, RefundCashOptionsInput>({
-        query: GET_REFUND_CASH_OPTIONS, variables: { saleReference: reference, scope, items, defaultDisposition }, fetchPolicy: 'network-only'
+        query: GET_REFUND_CASH_OPTIONS, variables: { saleReference: reference, scope, items, defaultDisposition }, fetchPolicy: 'network-only', ...rejecting
       })
       if (!response.data?.getRefundCashOptions) throw new Error('No se pudieron consultar las cajas disponibles')
       return response.data.getRefundCashOptions
@@ -320,7 +326,7 @@ export function useSaleRefunds(saleReference: string, enabled = true) {
      */
     findRefundByKey: async (idempotencyKey: string, saleReference: string): Promise<SaleRefundView | null> => {
       const response = await client.query<{ getSaleRefundByKey: SaleRefundView | null }, { idempotencyKey: string; saleReference: string }>({
-        query: GET_SALE_REFUND_BY_KEY, variables: { idempotencyKey, saleReference }, fetchPolicy: 'network-only'
+        query: GET_SALE_REFUND_BY_KEY, variables: { idempotencyKey, saleReference }, fetchPolicy: 'network-only', ...rejecting
       })
       if (response.data === undefined || response.data === null) throw new Error('No se pudo verificar la devolución')
       return response.data.getSaleRefundByKey ?? null

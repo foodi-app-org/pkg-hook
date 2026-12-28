@@ -60,7 +60,7 @@ import { useDeliveryCheckout, REGISTER_SALE_WITH_DELIVERY, pendingDeliveryValue,
 import { adjustLineQuantity, planStockShortfallAdjust, type SaleErrorLike, type StockShortfall, stockShortfallOf } from './helpers/stock-shortfall.utils'
 import { calculateCashCheckout, type CashCheckoutInfo, type CashReceivedMode } from './helpers/cash-checkout.utils'
 import { hasTableLines, orphanTableCartBlock, TABLE_CART_DROPPED, tableCartSaveBlock } from './helpers/table-cart-guard.utils'
-import { buildSaleVariables, alreadyRegisteredSaleNotice, createSaleAttemptTracker, isAlreadyRegisteredSale, SALE_INTENT_PLACEHOLDER, saleAmountsIssue, saleCartBlock, saleCheckoutBlock, saleIntentFingerprint, salePreflightBlock, type SaleAttemptKeys } from './helpers/sale-submission.utils'
+import { buildSaleVariables, isSaleOutcomeUnknown, unknownSaleOutcomeNotice, alreadyRegisteredSaleNotice, createSaleAttemptTracker, isAlreadyRegisteredSale, SALE_INTENT_PLACEHOLDER, saleAmountsIssue, saleCartBlock, saleCheckoutBlock, saleIntentFingerprint, salePreflightBlock, type SaleAttemptKeys } from './helpers/sale-submission.utils'
 import { auditCart, auditPayloadSubtotal, repriceCartAfterMutation, validateDiscountPayload } from './helpers/cart-integrity.utils'
 import { cartLinesTotal, multiplyMoneyCents, settledExtrasTotal, sumMoneyCents } from './helpers/money-minor.utils'
 import { clearNonCashChange, dispatchWithPaymentChange, hasUnresolvedChange, paymentChangeForMutation, resolveSelectedPaymentKind } from './helpers/payment-kind.utils'
@@ -293,19 +293,20 @@ export const useSales = ({
     const hasStockError = backendErrors.some((err: { type?: string }) =>
       typeof err?.type === 'string' && err.type.startsWith('stock.')
     )
-    const backgroundColor = isSuccess
-      ? 'success'
-      : hasStockError || pendingRejection.message !== null || pricingChanged
-        ? 'warning'
-        : 'error'
+    const backgroundColor = hasStockError || pendingRejection.message !== null || pricingChanged
+      ? 'warning'
+      : 'error'
 
     // F-01/R3: an existing sale is not a new success; the submit flow emits the only (warning) notice.
+    // El aviso de éxito también lo da el envío, que conoce la referencia de la venta.
     if (!isAlreadyRegisteredSale(isSuccess, response?.message)) {
-      sendNotification({
-        backgroundColor,
-        title: isSuccess ? 'Éxito' : hasStockError ? 'Sin stock' : 'Error',
-        description
-      })
+      if (!isSuccess) {
+        sendNotification({
+          backgroundColor,
+          title: hasStockError ? 'Sin stock' : 'Error',
+          description
+        })
+      }
       setAlertBox({
         message: description,
         type: (isSuccess ? 'success' : 'error') as AlertBoxType
@@ -335,7 +336,7 @@ export const useSales = ({
       onCompleted: (data) => {
         renderSaleResponse(data?.registerSalesStore)
       },
-      onError: (error: any) => {
+      onError: (error: any, options) => {
         // Si GraphQL reporta errores pero igual vino el `data` parcial con el
         // `errors[]` de negocio, lo renderizamos en lugar del mensaje genérico.
         // Apollo expone ese payload en `error.graphQLErrors[i].data` o en el
@@ -348,6 +349,12 @@ export const useSales = ({
 
         if (partialResponse) {
           renderSaleResponse(partialResponse)
+          return
+        }
+
+        // Se perdió la respuesta: la venta pudo quedar. saleAttempts conserva las claves y el reintento no la duplica.
+        if (isSaleOutcomeUnknown(error)) {
+          sendNotification(unknownSaleOutcomeNotice(options?.variables?.pCodeRef))
           return
         }
 
@@ -1700,7 +1707,7 @@ export const useSales = ({
       const state=classifySaleResponse(response,attempt.marker.reference,attempt.marker.storeId)
       if(state==='CONFIRMED') {
         completeControlledSale(attempt.marker.reference,attempt.pendingOrderId)
-        sendNotification({title:'Venta confirmada',backgroundColor:'success',description:`Venta ${attempt.marker.reference} registrada.`})
+        sendNotification({title:'Venta confirmada',backgroundColor:'success',description:`Venta ${attempt.marker.reference} registrada.`,saleReference:attempt.marker.reference})
       } else if(state==='REJECTED') {
         // Definitive rejection. Safe on a retry too: the server answers a replay of a committed
         // sale (same reference) with the existing sale BEFORE any other rule, so a rejection
@@ -1959,8 +1966,15 @@ export const useSales = ({
             // correct; but no NEW sale was written, so the cashier must be told before charging anyone again.
             settledCart.current = cartSignature(removalContext.current.cart)
             const alreadyRegistered = alreadyRegisteredSaleNotice(message, code, saleAttempts.confirm(reused, message))
-            if (alreadyRegistered) sendNotification(alreadyRegistered)
+            // Un solo aviso por venta; `saleReference` permite a quien lo muestra enlazar la venta.
+            sendNotification({
+              ...(alreadyRegistered ?? { title: 'Éxito', backgroundColor: 'success', description: message || `Venta ${code} registrada.` }),
+              saleReference: code
+            })
             setPrint(false)
+            // Lo cobrado sale del carrito (y de la cookie) ya, sin depender de que alguien cierre la confirmación.
+            // Directo al reducer: `dispatch` descarta acciones mientras el cobro sigue bloqueado.
+            dispatchReducer({ type: SalesActionTypes.REMOVE_ALL_PRODUCTS } as SalesReducerAction)
 
             // Complete a resumed order only after the backend confirms the sale.
             if (activePendingOrderId) {

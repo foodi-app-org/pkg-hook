@@ -16,6 +16,8 @@ interface RemoveSubProductOptionalParams {
   opSubExPid: string
 }
 
+const FAILED_MESSAGE = 'No se pudo eliminar la opción. Intenta de nuevo.'
+
 export const useDeleteSubProductOptional = ({ setAlertBox = () => { } } : UseDeleteSubProductOptionalProps = {}) => {
   const [DeleteExtFoodSubsOptional, {
     loading,
@@ -41,11 +43,15 @@ export const useDeleteSubProductOptional = ({ setAlertBox = () => { } } : UseDel
         }
       }
     }).then(res => {
+      const result = res?.data?.DeleteExtFoodSubsOptional
+      const done = result?.success === true
+
+      // With errorPolicy 'all' a rejection arrives resolved, without data.
       return setAlertBox({
-        message: res?.data?.DeleteExtFoodSubsOptional?.message,
-        type: AlertBoxType.SUCCESS // or 'error', 'info', etc. depending on your AlertBoxType definition
+        message: result?.message ?? FAILED_MESSAGE,
+        type: done ? ('success' as AlertBoxType) : ('error' as AlertBoxType)
       })
-    })
+    }).catch(() => setAlertBox({ message: FAILED_MESSAGE, type: ('error' as AlertBoxType) }))
   }
   return [DeleteExtFoodSubsOptional, handleRemoveSubProductOptional, { loading, error, called }]
 }

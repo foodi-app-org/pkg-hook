@@ -7,7 +7,7 @@ import { FINANCIAL_QUERY_NAMES } from '../useFinancialIndicators/refresh'
 
 import { GET_PENDING_SALE_REFUNDS, GET_REFUND_PREVIEW, getRefundFailure, REFUND_SIDE_QUERY_NAMES, refreshRefundSideViews, usePendingSaleRefunds, useSaleRefunds } from './index'
 
-import type { FetchResult, Operation } from '@apollo/client'
+import type { DefaultOptions, FetchResult, Operation } from '@apollo/client'
 
 type Hook = ReturnType<typeof useSaleRefunds>
 type Handler = (operation: Operation) => FetchResult | Error
@@ -26,9 +26,10 @@ const PREVIEW = {
 /**
  * Renders the hook once (server render: no effects) with a scripted link.
  * @param handler - Answers each operation.
+ * @param defaultOptions - Client defaults (the app uses errorPolicy 'all').
  * @returns Hook result, client and the operations seen.
  */
-function setup (handler: Handler) {
+function setup (handler: Handler, defaultOptions: DefaultOptions = {}) {
   const seen: Operation[] = []
   const link = new ApolloLink(operation => new Observable(observer => {
     seen.push(operation)
@@ -36,7 +37,7 @@ function setup (handler: Handler) {
     if (result instanceof Error) observer.error(result)
     else { observer.next(result); observer.complete() }
   }))
-  const client = new ApolloClient({ link, cache: new InMemoryCache() })
+  const client = new ApolloClient({ link, cache: new InMemoryCache(), defaultOptions })
   let hook: Hook | null = null
   const Probe = () => { hook = useSaleRefunds('REF-1'); return null }
   renderToString(createElement(ApolloProvider, { client }, createElement(Probe)))
@@ -101,6 +102,37 @@ describe('useSaleRefunds operations', () => {
     await expect(hook.findRefundByKey('k', 'REF-1')).resolves.toBeNull()
     expect(seen.filter(operation => operation.operationName === 'GetSaleRefundByKey').map(operation => operation.variables))
       .toEqual([{ idempotencyKey: 'k', saleReference: 'REF-1' }, { idempotencyKey: 'k', saleReference: 'REF-1' }])
+  })
+
+  describe("with the app client (errorPolicy 'all')", () => {
+    const app: DefaultOptions = { query: { errorPolicy: 'all' }, mutate: { errorPolicy: 'all' }, watchQuery: { errorPolicy: 'all' } }
+    const rejected = (data: Record<string, null> | null) => () => ({ data, errors: [new GraphQLError('No hay existencias', { extensions: { code: 'REFUND_STOCK_MISSING' } })] })
+    const base = { saleReference: 'REF-1', scope: 'FULL_REMAINING' as const }
+
+    it.each([
+      ['request', (hook: Hook) => hook.request({ ...base, reason: 'r', idempotencyKey: 'k' })],
+      ['confirmExternal', (hook: Hook) => hook.confirmExternal({ idempotencyKey: 'k' } as never)],
+      ['cancel', (hook: Hook) => hook.cancel({ idempotencyKey: 'k' } as never)]
+    ])('%s: a rejection keeps its reason and is not an uncertain outcome', async (operation, run) => {
+      const { hook } = setup(rejected(null), app)
+      const thrown = await run(hook).catch((error: unknown) => error)
+      expect(thrown).toMatchObject({ message: 'No hay existencias' })
+      expect(getRefundFailure(thrown)).toMatchObject({ operation, code: 'REFUND_STOCK_MISSING', verifyByKey: false })
+    })
+
+    it('findRefundByKey: a server error is not "the refund was not recorded"', async () => {
+      const { hook } = setup(rejected({ getSaleRefundByKey: null }), app)
+      await expect(hook.findRefundByKey('k', 'REF-1')).rejects.toThrow('No hay existencias')
+    })
+
+    it.each([
+      ['quote', (hook: Hook) => hook.quote(base as never)],
+      ['quoteCash', (hook: Hook) => hook.quoteCash(base as never)],
+      ['cashOptions', (hook: Hook) => hook.cashOptions(base as never)]
+    ])('%s: shows the reason of the server', async (_name, run) => {
+      const { hook } = setup(rejected(null), app)
+      await expect(run(hook)).rejects.toThrow('No hay existencias')
+    })
   })
 
   it('a successful request also refreshes the active accounting and cash views', async () => {

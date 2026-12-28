@@ -52,6 +52,8 @@ const GET_SALES_TREND_METRICS = gql`
       totalDelivery
       totalUnitsSold
       totalRefundCount
+      totalCorrectedSales
+      totalCorrections
       pendingRefunds
       cancelledOrders
       partiallyRefundedOrders
@@ -102,6 +104,8 @@ const GET_SALES_TREND = gql`
       totalDelivery
       totalUnitsSold
       totalRefundCount
+      totalCorrectedSales
+      totalCorrections
       pendingRefunds
       cancelledOrders
       partiallyRefundedOrders

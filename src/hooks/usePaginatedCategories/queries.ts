@@ -8,6 +8,7 @@ export const GET_PAGINATED_CATEGORY_PRODUCTS = gql`
     $pState: Int
     $mode: String
     $cursor: String
+    $sort: [CategorySortInput!]
   ) {
     catProductsPaginated(
       page: $page
@@ -16,6 +17,7 @@ export const GET_PAGINATED_CATEGORY_PRODUCTS = gql`
       pState: $pState
       mode: $mode
       cursor: $cursor
+      sort: $sort
     ) {
       success
       message
@@ -26,6 +28,7 @@ export const GET_PAGINATED_CATEGORY_PRODUCTS = gql`
         ProDescription
         ProImage
         pState
+        productCount
         createdAt
         updatedAt
       }
@@ -37,6 +40,12 @@ export const GET_PAGINATED_CATEGORY_PRODUCTS = gql`
         mode
       }
       nextCursor
+      stateCounts {
+        total
+        active
+        inactive
+        archived
+      }
     }
   }
 `

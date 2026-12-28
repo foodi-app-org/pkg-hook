@@ -1,7 +1,8 @@
 /** @jest-environment jsdom */
+import { useQuery } from '@apollo/client'
 import { renderHook } from '@testing-library/react'
 
-import { invalidateProductCache, useDisableProduct } from './index'
+import { invalidateProductCache, useDisableProduct, useInactiveInventory } from './index'
 
 const mockMutate = jest.fn()
 const mockClient = { cache: { batch: jest.fn(), gc: jest.fn() }, refetchQueries: jest.fn().mockResolvedValue([]) }
@@ -35,6 +36,18 @@ describe('useDisableProduct', () => {
   })
 })
 
+describe('useInactiveInventory', () => {
+  it('sin productos no consulta; al cambiar de página conserva lo anterior', () => {
+    const query = useQuery as jest.Mock
+    query.mockReturnValue({})
+    expect(renderHook(() => useInactiveInventory(null)).result.current).toBeNull()
+    expect(query.mock.calls[0][1]).toMatchObject({ skip: true })
+    query.mockReturnValue({ previousData: { inactiveInventory: { products: 2 } } })
+    expect(renderHook(() => useInactiveInventory(['p'])).result.current).toEqual({ products: 2 })
+    expect(query.mock.lastCall[1]).toMatchObject({ skip: false, variables: { pIds: ['p'] } })
+  })
+})
+
 describe('invalidateProductCache', () => {
   it('evicta catálogo/listas/detalle, hace gc y refetch de queries activas', () => {
     const evict = jest.fn()
@@ -43,7 +56,7 @@ describe('invalidateProductCache', () => {
       refetchQueries: jest.fn().mockResolvedValue([])
     }
     void invalidateProductCache(client as never)
-    expect(evict.mock.calls.map(c => c[0].fieldName)).toEqual(['productFoodsAll', 'getCatProductsWithProduct', 'productFoodsOne'])
+    expect(evict.mock.calls.map(c => c[0].fieldName)).toEqual(['productFoodsAll', 'getCatProductsWithProduct', 'productFoodsOne', 'inactiveInventory'])
     expect(client.cache.gc).toHaveBeenCalled()
     expect(client.refetchQueries).toHaveBeenCalledWith({ include: 'active' })
   })

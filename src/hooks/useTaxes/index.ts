@@ -129,6 +129,15 @@ export interface TaxReport {
   }
   /** R3.03: cuadre contra el diario (2408 IVA; 2495 INC + bolsas) en los mismos días de Colombia. */
   reconciliation?: TaxReconciliation | null
+  /** D-13: vendido sin código de impuesto en ningún nivel (solo ventas); null = no se pudo comprobar. */
+  unclassified: TaxUnclassifiedSummary | null
+}
+
+export interface TaxUnclassifiedSummary {
+  label: string
+  base: Money
+  lineCount: number
+  saleCount: number
 }
 
 export interface TaxReconciliationLine {

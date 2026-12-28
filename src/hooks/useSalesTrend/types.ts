@@ -53,6 +53,10 @@ export interface SalesTrend {
   totalDelivery: number
   totalUnitsSold: number
   totalRefundCount: number
+  /** Sales whose content was corrected in the period (count once, with their final value). */
+  totalCorrectedSales?: number
+  /** Effect of those corrections, already inside the gross and net sales. */
+  totalCorrections?: number
   pendingRefunds: number
   cancelledOrders: number
   partiallyRefundedOrders: number

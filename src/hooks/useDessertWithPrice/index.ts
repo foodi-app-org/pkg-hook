@@ -422,7 +422,7 @@ export const useDessertWithPrice = ({
       })
   
       if (findInputEmpty || findInputEmptyPrice) {
-        setAlertBox?.({ message, type: AlertBoxType.WARNING })
+        setAlertBox?.({ message, type: ('warning' as AlertBoxType) })
         return null
       }
       return dataArr
@@ -529,7 +529,7 @@ export const useDessertWithPrice = ({
           description,
           backgroundColor: 'warning'
         })
-        setAlertBox?.({ message: description, type: AlertBoxType.WARNING })
+        setAlertBox?.({ message: description, type: ('warning' as AlertBoxType) })
         return Promise.resolve()
       }
       if (invalidIndexes.length > 0) {
@@ -538,7 +538,7 @@ export const useDessertWithPrice = ({
           description: 'Completa el nombre y el precio de cada complemento antes de guardar.',
           backgroundColor: 'warning'
         })
-        setAlertBox?.({ message: 'Completa los campos obligatorios', type: AlertBoxType.WARNING })
+        setAlertBox?.({ message: 'Completa los campos obligatorios', type: ('warning' as AlertBoxType) })
         return Promise.resolve()
       }
 
@@ -550,7 +550,7 @@ export const useDessertWithPrice = ({
           description: 'El precio no puede ser tan alto.',
           backgroundColor: 'warning'
         })
-        setAlertBox?.({ message: 'El precio no puede ser tan alto', type: AlertBoxType.WARNING })
+        setAlertBox?.({ message: 'El precio no puede ser tan alto', type: ('warning' as AlertBoxType) })
         return Promise.resolve()
       }
 
@@ -596,7 +596,7 @@ export const useDessertWithPrice = ({
         }
       })
     } catch (error) {
-      if (error instanceof Error) setAlertBox?.({ message: `${error.message}`, type: AlertBoxType.ERROR })
+      if (error instanceof Error) setAlertBox?.({ message: `${error.message}`, type: ('error' as AlertBoxType) })
       return Promise.resolve()
     }
   }

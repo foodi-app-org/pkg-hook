@@ -321,7 +321,7 @@ export const buildSalesTrendModel = (
     }
   }
 
-  const hasSales = points.some((point) => point.orders > 0)
+  const hasSales = points.some((point) => point.orders > 0 || point.grossRevenue !== 0)
   const hasRefunds = points.some((point) => point.refundCount > 0 || point.refunds !== 0)
 
   return {
