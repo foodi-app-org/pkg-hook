@@ -71,7 +71,7 @@
     "build:types": "tsc -p . --rootDir src --declaration --emitDeclarationOnly --noCheck --outDir dist"
   },
   "types": "dist/index.d.ts",
-  "version": "1.15.14",
+  "version": "1.15.15",
   "files": [
     "dist",
     "src",
