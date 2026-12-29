@@ -49,13 +49,25 @@ export interface RefundPreview {
   remainingTaxes?: RefundTaxPortion[]
 
   saleReference: string; saleId: string; paymentKind: string
+  /** Medios del cobro original: más de uno en una venta mixta. */
+  paymentKinds?: string[]
   merchandiseNetMinor: string; refundableMerchandiseMinor: string; lines: RefundPreviewLine[]
   /** Amount (minor units) still refundable now; `refundableMerchandiseMinor` is the original base. */
   remainingRefundableMinor: string
   /** PENDING_EXTERNAL refund that blocks any new request for the whole sale (REFUND_PENDING_EXISTS); null if none. */
   pendingRefundId: string | null
 }
+/** Parte de una devolución por cada medio del cobro original. Vacío si la venta se pagó con uno solo. */
+export interface SaleRefundLeg { paymentKind: string; amountMinor: string }
+/**
+ * Lo que vuelve por medios electrónicos: es lo que hay que comprobar con el proveedor.
+ * @param refund Devolución.
+ * @returns Importe en unidades menores; el total si la venta se pagó con un solo medio.
+ */
+export const electronicRefundMinor = (refund: Pick<SaleRefundView, 'amountMinor' | 'legs'>): string =>
+  refund.legs?.length ? refund.legs.filter(leg => leg.paymentKind !== 'CASH').reduce((sum, leg) => sum + BigInt(leg.amountMinor), BigInt(0)).toString() : refund.amountMinor
 export interface SaleRefundView {
+  legs?: SaleRefundLeg[]
   id: string; saleId: string; saleReference: string; originalPaymentId: string
   cashSessionId: string | null; status: RefundStatus; scope: RefundScope
   amountMinor: string; reason: string; requestedBy: string; requestedAt: string
@@ -75,13 +87,14 @@ export const REFUND_FIELDS = gql`
     id saleId saleReference originalPaymentId cashSessionId status scope amountMinor reason
     requestedBy requestedByName requestedByEmployeeId requestedAt confirmedBy confirmedByName confirmedByEmployeeId confirmedAt paymentId externalReference
     cancelReason cancelledBy cancelledAt
+    legs { paymentKind amountMinor }
     items { id shoppingCartId quantity amountMinor disposition taxCode taxRate taxBaseMinor taxAmountMinor }
   }
 `
 export const GET_REFUND_PREVIEW = gql`
   query GetSaleRefundPreview($saleReference: String!) {
     getSaleRefundPreview(saleReference: $saleReference) {
-      saleReference saleId paymentKind merchandiseNetMinor refundableMerchandiseMinor remainingRefundableMinor pendingRefundId
+      saleReference saleId paymentKind paymentKinds merchandiseNetMinor refundableMerchandiseMinor remainingRefundableMinor pendingRefundId
       remainingTaxes { taxCode rate baseMinor taxMinor }
       lines {
         shoppingCartId productName soldQuantity alreadyReservedQuantity remainingQuantity allocatedMinor
@@ -91,7 +104,7 @@ export const GET_REFUND_PREVIEW = gql`
   }
 `
 /** Efectivo exacto que entregaría la devolución (misma lógica que requestSaleRefund). */
-export interface RefundCashQuote { amountMinor: string; cashMinor: string; roundingMinor: string; representable: boolean; taxes?: RefundTaxPortion[] }
+export interface RefundCashQuote { amountMinor: string; cashMinor: string; roundingMinor: string; /** Parte que vuelve por medios electrónicos; '0' si todo es efectivo. */ electronicMinor?: string; representable: boolean; taxes?: RefundTaxPortion[] }
 /** Lo que devolvería una selección en cualquier medio de pago: importe comercial y su base/impuesto. */
 export interface RefundQuote { amountMinor: string; taxes: RefundTaxPortion[] }
 export type RefundQuoteInput = Pick<RequestRefundInput, 'saleReference' | 'scope' | 'defaultDisposition' | 'items'>
@@ -103,7 +116,7 @@ export const QUOTE_SALE_REFUND = gql`
 export type RefundCashQuoteInput = Pick<RequestRefundInput, 'saleReference' | 'scope' | 'defaultDisposition' | 'items'> & { cashSessionId: string }
 export const QUOTE_SALE_REFUND_CASH = gql`
   query QuoteSaleRefundCash($input: SaleRefundCashQuoteInput!) {
-    quoteSaleRefundCash(input: $input) { amountMinor cashMinor roundingMinor representable taxes { taxCode rate baseMinor taxMinor } }
+    quoteSaleRefundCash(input: $input) { amountMinor cashMinor roundingMinor electronicMinor representable taxes { taxCode rate baseMinor taxMinor } }
   }
 `
 export type RefundCashIneligibleReason = 'NOT_OWNER' | 'NOT_OPEN' | 'INSUFFICIENT' | 'NOT_REPRESENTABLE'

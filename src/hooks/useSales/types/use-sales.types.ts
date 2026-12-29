@@ -7,6 +7,8 @@ import type { SendNotificationFn, SetAlertBoxFn } from 'typesdefs'
  */
 export interface SaleSuccessPayload {
   code: string | null;
+  /** Total de la venta en centavos según el cobro del servidor; solo si la cerró un QR verificado. */
+  saleTotalMinor?: string;
 }
 
 /**

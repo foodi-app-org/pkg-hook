@@ -1,11 +1,12 @@
-import { gql, useQuery } from '@apollo/client'
-import { useMemo } from 'react'
+import { type ApolloError, gql, useQuery } from '@apollo/client'
+import { useEffect, useMemo, useRef } from 'react'
 
 import { DashboardFilterInput } from '../useDashboardSummary'
 
 import type { SalesTrend, SalesTrendGranularity } from './types'
 
 export * from './financialMetrics'
+export * from './insights'
 export * from './metrics'
 export * from './periods'
 export * from './types'
@@ -28,6 +29,8 @@ const GET_SALES_TREND_METRICS = gql`
     delivery
     unitsSold
     averageTicket
+    corrections
+    correctionCount
     status
     metrics { id value }
   }
@@ -81,6 +84,8 @@ const GET_SALES_TREND = gql`
     delivery
     unitsSold
     averageTicket
+    corrections
+    correctionCount
     status
   }
 
@@ -126,6 +131,24 @@ export interface UseSalesTrendOptions {
    * requested. Absent or empty: the query is the previous one, unchanged.
    */
   metrics?: readonly string[]
+  /**
+   * Keeps the last payload (flagged `isStale`) when the next request does not reach the server.
+   * Never after an answer of the server: a lost permission or session must hide the figures.
+   */
+  keepOnConnectionError?: boolean
+}
+
+/**
+ * The request never got an answer that decides anything (offline, timeout or a server failure).
+ *
+ * @param error - Query error.
+ * @returns False for answers of the server such as 401 or 403.
+ */
+const isConnectionError = (error: ApolloError | undefined): boolean => {
+  const networkError = error?.networkError
+  if (!networkError) return false
+  const status = 'statusCode' in networkError ? Number(networkError.statusCode) : 0
+  return !(status >= 400 && status < 500)
 }
 
 /**
@@ -140,11 +163,11 @@ export interface UseSalesTrendOptions {
  * new one arrives.
  *
  * @param filter - Dashboard period/filters.
- * @param options - Granularity, skip and optional catalog `metrics`.
+ * @param options - Granularity, skip, optional catalog `metrics` and `keepOnConnectionError`.
  * @returns A tuple `[salesTrend, { loading, error, refetch, refreshing, isStale, isOffline }]`.
  */
 export const useSalesTrend = (filter: DashboardFilterInput = {}, options: UseSalesTrendOptions = {}) => {
-  const { granularity, skip = false, metrics } = options
+  const { granularity, skip = false, metrics, keepOnConnectionError = false } = options
   const metricsKey = metrics && metrics.length > 0 ? metrics.join(',') : ''
 
   const variables = useMemo(
@@ -163,9 +186,18 @@ export const useSalesTrend = (filter: DashboardFilterInput = {}, options: UseSal
   })
 
   const current: SalesTrend | undefined = data?.getDashboardSalesTrend
+  // After a refusal the earlier figures stay hidden until the server answers with data: neither a retry
+  // nor a lost connection brings them back.
+  const refused = useRef(false)
+  useEffect(() => {
+    if (loading) return
+    if (error && !isConnectionError(error)) refused.current = true
+    else if (!error && data) refused.current = false
+  }, [loading, error, data])
   // Keep the last payload on screen while the next one loads.
-  const stale: SalesTrend | undefined = loading ? previousData?.getDashboardSalesTrend : undefined
-  const trend = current ?? stale
+  const keeps = !refused.current && (loading || (keepOnConnectionError && isConnectionError(error)))
+  const stale: SalesTrend | undefined = !skip && keeps ? previousData?.getDashboardSalesTrend : undefined
+  const trend = skip ? undefined : current ?? stale
 
   return [
     trend,
@@ -177,8 +209,8 @@ export const useSalesTrend = (filter: DashboardFilterInput = {}, options: UseSal
       refreshing: loading && Boolean(trend),
       /** The payload on screen belongs to the previous variables. */
       isStale: !current && Boolean(stale),
-      /** The request failed at the network level (no server answer). */
-      isOffline: Boolean(error?.networkError)
+      /** The request got no answer at all (a 500 or a 401 is an answer: not a connection problem). */
+      isOffline: Boolean(error?.networkError) && !('statusCode' in (error?.networkError ?? {}))
     }
   ] as const
 }

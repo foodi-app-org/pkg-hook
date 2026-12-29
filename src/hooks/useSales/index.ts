@@ -11,6 +11,7 @@ import { cartAffectedByCatalogUpdate } from './helpers/catalog-update.utils'
 import { useCashPOS, SALE_PAYMENT_EVIDENCE, useCashSessionPaymentPolicy } from '../useCashManagement'
 import { cashRoundingChoice, cashRoundingDirectionOf, cashRoundingOffer, verifyPhysicalCheckout, type CashRoundingDirection } from '../useCashManagement/checkout'
 import { REGISTER_SALE_WITH_CASH } from './cash-sale.mutation'
+import { useWalletCheckout, type WalletCheckout, type WalletManualPayment, type WalletMode } from '../useWalletPayments'
 import { createPendingOrderKey, linkAfterRejection, NEW_ORDER_VERSION, pendingIssueBlock, pendingIssueOf, type PendingLink, pendingSaveBlock, readPendingLink, takeLegacyPendingLink } from './helpers/pending-link.utils'
 import { type FreshProduct, isPricingMismatch, PRICING_CHANGED_MESSAGE, pricingRefreshMessage, type StockFields, withFreshStock, withFreshTaxFields } from './helpers/pricing-mismatch.utils'
 import { type TableSessionCartItem, tableSessionToCart } from './helpers/table-session-cart.utils'
@@ -20,7 +21,7 @@ import { setStockOrigin } from './helpers/stock-origin.utils'
 import { toExtraInput, toOptionalInput, toSaleLineInput } from './helpers/extra-input.utils'
 import { extraUnits, reservationCredit, withExtraLimits, withFreshExtras, withOwnReservation } from './helpers/own-reservation.utils'
 import { roundingApplies, roundingSignature, useCashRoundingConsent } from './helpers/useCashRoundingConsent'
-import { AUTHORIZATION_REFERENCE_KINDS, buildPaymentAttempt, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
+import { AUTHORIZATION_REFERENCE_KINDS, buildPaymentAttempt, dropWalletMarker, keepWalletMarker, keptWalletMarker, keptWalletMarkers, mayBeWallet, walletMarkerKey, paymentVariables, readMarker, assertPaymentEvidence, classifySaleResponse, type PaymentAttempt, type PendingMarker } from './helpers/cash-sale-attempt'
 import {
   useApolloClient,
   useLazyQuery,
@@ -58,6 +59,7 @@ import { useStore } from '../useStore'
 import { useGetAllPaymentMethods } from '../usePaymentMethod/useGetAllPaymentMethods'
 import { useDeliveryCheckout, REGISTER_SALE_WITH_DELIVERY, pendingDeliveryValue, restoreNeedsSelection, type DeliveryDraft } from '../useDeliveryCheckout'
 import { adjustLineQuantity, planStockShortfallAdjust, type SaleErrorLike, type StockShortfall, stockShortfallOf } from './helpers/stock-shortfall.utils'
+import { splitPayment, type SplitChoice } from './helpers/split-payment'
 import { calculateCashCheckout, type CashCheckoutInfo, type CashReceivedMode } from './helpers/cash-checkout.utils'
 import { hasTableLines, orphanTableCartBlock, TABLE_CART_DROPPED, tableCartSaveBlock } from './helpers/table-cart-guard.utils'
 import { buildSaleVariables, isSaleOutcomeUnknown, unknownSaleOutcomeNotice, alreadyRegisteredSaleNotice, createSaleAttemptTracker, isAlreadyRegisteredSale, SALE_INTENT_PLACEHOLDER, saleAmountsIssue, saleCartBlock, saleCheckoutBlock, saleIntentFingerprint, salePreflightBlock, type SaleAttemptKeys } from './helpers/sale-submission.utils'
@@ -180,6 +182,10 @@ export const useSales = ({
   const [cashReceivedMode, setCashReceivedMode] = useState<CashReceivedMode>('manual')
   // PAY-5: referencia del datáfono o de la transferencia; viaja en el marcador para reintentos idénticos.
   const [authorizationReference, setAuthorizationReference] = useState('')
+  // Venta con dos medios: la parte que no cobra el medio elegido.
+  const [splitChoice, setSplitChoice] = useState<SplitChoice>({ payId: '', amount: '' })
+  /** Abono opcional para el primer QR, en pesos; vacío cobra todo el saldo. */
+  const [walletAmount, setWalletAmount] = useState('')
   // Propina voluntaria (Ley 1935): por defecto 0; solo la fija una elección explícita del cliente.
   const [tip, setTipState] = useState(0)
   // RT-04-01: limpiar el efectivo NO borra la referencia (al cambiar total, propina o descuento quedaba vacía en silencio).
@@ -191,6 +197,8 @@ export const useSales = ({
   const clearCheckoutInputs = useCallback(() => {
     clearCashReceived()
     setAuthorizationReference('')
+    setSplitChoice({ payId: '', amount: '' })
+    setWalletAmount('')
   }, [clearCashReceived])
 
   const [dataStore] = useStore()
@@ -980,7 +988,7 @@ export const useSales = ({
   const saleAttempts = useMemo(() => createSaleAttemptTracker(() => sessionStorage, saleAttemptKey), [saleAttemptKey])
   const [markerState, setMarkerState] = useState<{ scope:string; ready:boolean; marker:PendingMarker|null; error:string }>({scope:'',ready:false,marker:null,error:''})
   const markerRef = useRef<PendingMarker|null>(null)
-  const attemptRef = useRef<{ marker:PaymentAttempt; variables:Record<string,unknown>; pendingOrderId:string|null }|null>(null)
+  const attemptRef = useRef<{ marker:PaymentAttempt; variables:Record<string,unknown>; pendingOrderId:string|null; wallet?:boolean; walletMode?:WalletMode|null }|null>(null)
   const [confirmedPaymentKey, setConfirmedPaymentKey] = useState('')
   const [recoveringCash, setRecoveringCash] = useState(false)
   useEffect(() => {
@@ -996,6 +1004,40 @@ export const useSales = ({
       setMarkerState({scope:cashStore,ready:true,marker:null,error:e instanceof Error?e.message:'No se pudo comprobar un cobro pendiente.'})
     }
   }, [cashStore, cashManagementEnabled, storageKey])
+  // Cerrar la aplicación borra sessionStorage, pero el carrito vuelve: sin esto se podría cobrar dos veces.
+  const markerActorId = cashControl.access?.actorId ?? ''
+  useEffect(() => {
+    if (!cashManagementEnabled || !markerActorId || markerState.scope !== cashStore || !markerState.ready || markerState.error) return
+    const held=markerRef.current
+    if (held && !('legacy' in held) && held.wallet===true && held.actorId!==markerActorId) {
+      // El QR es de otro operador: no bloquea esta caja. Su copia lo devuelve cuando regrese; sin copia, no se suelta.
+      try { keepWalletMarker(localStorage,held);sessionStorage.removeItem(storageKey) } catch { return }
+      markerRef.current=null
+      attemptRef.current=null
+      setMarkerState({scope:cashStore,ready:true,marker:null,error:''})
+      return
+    }
+    syncWalletMarkers.current()
+  }, [cashManagementEnabled, cashStore, markerActorId, storageKey, markerState])
+  const adoptWalletMarker = (marker:PaymentAttempt) => {
+    // Con el almacenamiento lleno basta la memoria: lo que no puede pasar es dejar cobrar otra vez.
+    try { sessionStorage.setItem(storageKey,JSON.stringify(marker)) } catch { /* sigue en localStorage */ }
+    markerRef.current=marker
+    setMarkerState({scope:cashStore,ready:true,marker,error:''})
+  }
+  const syncWalletMarkers = useRef<() => void>(() => undefined)
+  syncWalletMarkers.current = () => {
+    if (!cashManagementEnabled || !markerActorId || markerState.scope !== cashStore || !markerState.ready || markerState.error || markerRef.current || saleSubmissionLock.current) return
+    try {
+      const marker=data.PRODUCT?.length?keptWalletMarker(localStorage,cashStore,markerActorId,cartWalletReference):null
+      if(marker) adoptWalletMarker(marker)
+    } catch { /* sin almacenamiento, el cobro sigue en Finanzas › Cobros con QR */ }
+  }
+  /**
+   * QR generado para el carrito en pantalla; se guarda con él y se pierde al primer cambio. Dos ventas pueden llevar los
+   * mismos productos: solo esta referencia dice que el carrito es el que se pagó.
+   */
+  const [cartWalletReference, setCartWalletReference] = useState<string>(() => data.PRODUCT?.length && typeof saveDataState?.walletReference === 'string' ? saveDataState.walletReference : '')
   const cashStorageReady = !cashManagementEnabled || (markerState.scope===cashStore && markerState.ready)
   const cashStorageIssue = markerState.scope===cashStore ? markerState.error : ''
   const pendingCashReference = markerState.scope===cashStore ? markerState.marker?.reference ?? '' : ''
@@ -1015,6 +1057,7 @@ export const useSales = ({
     if (action.type === SalesActionTypes.PAYMENT_METHOD &&
         sessionPaymentSelection.configured && sessionPaymentSelection.ready &&
         action.payload && !checkoutPaymentMethods.some(m => m.id === action.payload)) return
+    if (action.type !== SalesActionTypes.PAYMENT_METHOD) setCartWalletReference('')
     if (automaticCashChange && (
       action.type === SalesActionTypes.REMOVE_ALL_PRODUCTS ||
       action.type === SalesActionTypes.RESTORE_PENDING_ORDER ||
@@ -1602,13 +1645,53 @@ export const useSales = ({
     ? verifyCheckoutAmounts(totalProductsPrice, deliveryCheckoutEnabled ? deliveryCheckout.posCharge : baseCashCheckout.delivery, baseCashCheckout, deliveryCheckoutEnabled && deliveryCheckout.ready ? deliveryCheckout.totals : null, tip) : ''
   const physicalIssue = cashControl.enabled && baseCashCheckout.amountsValid && configuredKind
     ? verifyPhysicalCheckout(cashControl.session, configuredKind, baseCashCheckout.total, baseCashCheckout.received, roundingActive) : ''
-  const paymentConfirmKey = JSON.stringify([cashStore, cashControl.access?.actorId, cashControl.session?.id, cashControl.session?.roundingUnitMinor, cashControl.session?.roundingRule, cashSessionPaymentPolicy.policy?.configured, cashSessionPaymentPolicy.policy?.methodIds, sessionPaymentIssue, configuredKind, data.payId, data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, values.cliId, values.tableId, values.tableSessionId, deliveryCheckout.input, deliveryCheckout.quote, baseCashCheckout.total, baseCashCheckout.payable, baseCashCheckout.received, baseCashCheckout.change])
+  // Medio con QR verificado: confirma el proveedor, no el cajero. En cero no hay nada que verificar.
+  const storedMarker = markerState.scope===cashStore ? markerState.marker : null
+  const walletMarker = mayBeWallet(storedMarker) ? storedMarker.reference : ''
+  const finishWalletCheckout = useRef<(checkout: WalletCheckout) => void>(() => undefined)
+  const wallet = useWalletCheckout({ skip: !cashControl.enabled, reference: walletMarker, onFinished: checkout => { finishWalletCheckout.current(checkout) } })
+  const split = splitPayment({
+    total: cashControl.enabled && baseCashCheckout.amountsValid && !quotedCheckoutIssue ? baseCashCheckout.total : 0,
+    main: cashControl.methods.find(method => method.payId === data.payId),
+    methods: cashControl.methods.filter(method => method.state === 'active' && checkoutPaymentMethods.some(item => item.id === method.payId)),
+    verified: [wallet.setup?.enabled ? wallet.setup.payId : null, wallet.setup?.manual?.active ? wallet.setup.manual.payId : null].filter((payId): payId is string => Boolean(payId)),
+    choice: splitChoice, cashUnitMinor: cashControl.session?.roundingUnitMinor
+  })
+  // Un carrito que se vació, aunque sea línea por línea, no le deja sus importes al siguiente.
+  const cartEmpty = !data.PRODUCT?.length
+  useEffect(() => { if (cartEmpty) { setSplitChoice({ payId: '', amount: '' }); setWalletAmount('') } }, [cartEmpty])
+  const paymentConfirmKey = JSON.stringify([split.part, cashStore, cashControl.access?.actorId, cashControl.session?.id, cashControl.session?.roundingUnitMinor, cashControl.session?.roundingRule, cashSessionPaymentPolicy.policy?.configured, cashSessionPaymentPolicy.policy?.methodIds, sessionPaymentIssue, configuredKind, data.payId, data.PRODUCT, data.discountType, data.discountPercent, data.discountAmount, values.cliId, values.tableId, values.tableSessionId, deliveryCheckout.input, deliveryCheckout.quote, baseCashCheckout.total, baseCashCheckout.payable, baseCashCheckout.received, baseCashCheckout.change])
   useEffect(() => { setConfirmedPaymentKey('') }, [paymentConfirmKey])
   const cashProblem = cashManagementEnabled ? (!cashStorageReady ? 'Comprobando cobros pendientes…' : cashStorageIssue || (pendingCashReference ? `Verifica el cobro ${pendingCashReference} antes de continuar.` : '') || cashControl.blocking || (!cashControl.known ? 'Consultando la caja…' : '') || (cashControl.enabled && !deliveryCheckoutEnabled ? 'Activa el checkout de domicilios.' : '') || (cashControl.enabled ? sessionPaymentIssue || methodResolution.issue : '') || physicalIssue) : ''
   // PAY-5 (RT-04-01): sin referencia en tarjeta/transferencia no se puede confirmar ni enviar (antes fallaba al enviar).
   // PAY-5: la referencia de autorización se ofrece en tarjeta/transferencia, pero es opcional (no bloquea el cobro).
   const authorizationReferenceVisible = cashControl.enabled && AUTHORIZATION_REFERENCE_KINDS.includes(configuredKind ?? '')
-  const gate = paymentGate({enabled:cashControl.enabled,known:cashControl.known,locked:cashOperationLocked,issue:cashProblem,amountIssue:quotedCheckoutIssue,baseReady:baseCashCheckout.canSubmit,baseMessage:baseCashCheckout.message,confirmed:confirmedPaymentKey===paymentConfirmKey,zero:baseCashCheckout.total===0})
+  // Otra pestaña abrió o terminó un cobro con QR.
+  const walletStorageChanged = useRef<(event: StorageEvent) => void>(() => undefined)
+  walletStorageChanged.current = ({key,newValue}) => {
+    if (newValue!==null) return syncWalletMarkers.current()
+    const marker=markerRef.current
+    if (!mayBeWallet(marker) || attemptRef.current || key!==walletMarkerKey(marker)) return
+    // Lo cerró la pestaña que lo inició. Si el servidor no tiene ese cobro, nunca hubo QR; si no se sabe, se conserva.
+    void wallet.recover(marker.reference).then(found => {
+      if (!found && markerRef.current?.reference===marker.reference && !saleSubmissionLock.current) clearMarker(marker.reference)
+    }).catch(() => undefined)
+  }
+  useEffect(() => {
+    if (!cashManagementEnabled) return undefined
+    const listener = (event: StorageEvent): void => { if (event.key?.startsWith('pos:pending-wallet-sale:')) walletStorageChanged.current(event) }
+    window.addEventListener('storage', listener)
+    return () => { window.removeEventListener('storage', listener) }
+  }, [cashManagementEnabled])
+  // Con las dos modalidades sobre el mismo medio decide quien cobra; por defecto, la que confirma el proveedor.
+  const walletModes: WalletMode[] = !cashControl.enabled || !data.payId || !(baseCashCheckout.total > 0) ? [] : [
+    ...(wallet.setup?.enabled && wallet.setup.payId === data.payId ? ['VERIFIED' as const] : []),
+    ...(wallet.setup?.manual?.active && wallet.setup.manual.payId === data.payId ? ['MANUAL' as const] : [])
+  ]
+  const [walletChoice, setWalletMode] = useState<WalletMode | null>(null)
+  const walletMode = walletChoice !== null && walletModes.includes(walletChoice) ? walletChoice : walletModes[0] ?? null
+  const walletVerified = walletMode !== null
+  const gate = paymentGate({enabled:cashControl.enabled,known:cashControl.known,locked:cashOperationLocked,issue:cashProblem,amountIssue:quotedCheckoutIssue||split.issue,baseReady:baseCashCheckout.canSubmit,baseMessage:baseCashCheckout.message,confirmed:walletVerified||confirmedPaymentKey===paymentConfirmKey,zero:baseCashCheckout.total===0})
   const paymentConfirmationReady = gate.ready
   const paymentConfirmed = gate.confirmed
   const confirmationIssue = gate.message
@@ -1661,41 +1744,55 @@ export const useSales = ({
     : values
 
   const storeMarker = (marker:PaymentAttempt) => {
-    // The marker has no customer, cart contents, card data or credentials.
+    // The marker has no customer, card data or credentials; a QR charge also carries product ids and quantities.
     sessionStorage.setItem(storageKey,JSON.stringify(marker))
     markerRef.current=marker
     setMarkerState({scope:cashStore,ready:true,marker,error:''})
   }
+  const forgetWalletMarker = (marker:PaymentAttempt) => {
+    // Un almacenamiento bloqueado no deja pendiente una venta ya resuelta.
+    try { dropWalletMarker(localStorage,marker) } catch { /* la copia sobrante solo avisa */ }
+  }
   const clearMarker = (reference:string) => {
     if (cashScopeRef.current !== cashStore || markerRef.current?.reference !== reference) throw new Error('El contexto de la venta cambió. Consulta la referencia original.')
+    if (!('legacy' in markerRef.current)) forgetWalletMarker(markerRef.current)
+    setCartWalletReference(current => current===reference?'':current)
     sessionStorage.removeItem(storageKey)
     markerRef.current=null
     attemptRef.current=null
     setMarkerState({scope:cashStore,ready:true,marker:null,error:''})
     setConfirmedPaymentKey('')
   }
-  const completeControlledSale = (reference:string, pendingOrderId:string|null) => {
+  const completeControlledSale = (reference:string, pendingOrderId:string|null, saleTotalMinor?:string):boolean => {
+    const paid=markerRef.current
+    const cart=cartSignature(removalContext.current.cart)
+    // Un QR recuperado puede encontrar otra venta en pantalla: esa no se ha cobrado y no se toca.
+    const otherCart=paid!==null && !('legacy' in paid) && paid.wallet===true && cart!=='' && cartWalletReference!==reference
     clearMarker(reference)
-    setPrint(false)
-    setCode(reference)
-    setOpenCurrentSale(true as any)
     if (pendingOrderId) {
       // The sale already completed it in its transaction; this only refreshes the list.
       void updatePendingStatus(pendingOrderId,'COMPLETED')
-      updatePendingLink(null)
+      if (!otherCart) updatePendingLink(null)
     }
-    dispatchReducer({type:SalesActionTypes.REMOVE_ALL_PRODUCTS} as SalesReducerAction)
-    clearCheckoutInputs()
-    resetDelivery()
-    setValues(initialValuesState)
+    if (!otherCart) {
+      setPrint(false)
+      setCode(reference)
+      setOpenCurrentSale(true as any)
+      dispatchReducer({type:SalesActionTypes.REMOVE_ALL_PRODUCTS} as SalesReducerAction)
+      clearCheckoutInputs()
+      resetDelivery()
+      setValues(initialValuesState)
+    }
     // A confirmed sale never becomes a failed payment due to a cache/receipt notification.
     // Evict instead of decrementing: an idempotent replay must not consume stock twice in the UI.
     try { for (const fieldName of ['productFoodsAll','productFoodsOne','getAllExtraProduct']) client.cache.evict({id:'ROOT_QUERY',fieldName});client.cache.gc() } catch { /* cache is not authoritative */ }
     void client.refetchQueries({include:'active'}).catch(()=>{})
     void client.query({query:GET_ALL_COUNT_SALES,fetchPolicy:'network-only'}).catch(()=>{})
     // Cash lifecycle is synchronized by its WebSocket; no full cash fetch after a confirmed sale.
-    settledCart.current = cartSignature(removalContext.current.cart)
-    try { onSaleSuccess({code:reference}) } catch { /* sale already committed */ }
+    if (otherCart) return false
+    settledCart.current = cart
+    try { onSaleSuccess({code:reference,...(saleTotalMinor===undefined?{}:{saleTotalMinor})}) } catch { /* sale already committed */ }
+    return true
   }
   const executeControlledSale = async (attempt:NonNullable<typeof attemptRef.current>, retry:boolean) => {
     if(saleSubmissionLock.current || cashScopeRef.current!==attempt.marker.storeId || cashControl.access?.actorId!==attempt.marker.actorId) return
@@ -1728,10 +1825,49 @@ export const useSales = ({
       }
     } finally { saleSubmissionLock.current=false;setLoadingSale(false) }
   }
+  /**
+   * Cobro con QR: la venta la registra el servidor cuando el proveedor confirma. El carrito no se toca hasta entonces.
+   * Reintentar con el mismo intento recupera el cobro vigente, nunca crea otro.
+   */
+  const executeWalletSale = async (attempt:NonNullable<typeof attemptRef.current>) => {
+    if(saleSubmissionLock.current || cashScopeRef.current!==attempt.marker.storeId || cashControl.access?.actorId!==attempt.marker.actorId) return
+    saleSubmissionLock.current=true
+    setLoadingSale(true)
+    try {
+      const result=await wallet.start(attempt.variables,attempt.marker.reference,attempt.walletMode==='MANUAL'?'':walletAmount,attempt.walletMode??'VERIFIED')
+      if(cashScopeRef.current!==attempt.marker.storeId) return
+      if(markerRef.current?.reference!==attempt.marker.reference) {
+        // Cambió el operador mientras se pedía el QR: solo se retira la copia de un cobro que no existe.
+        if(result.kind==='REJECTED') forgetWalletMarker(attempt.marker)
+        return
+      }
+      setPrint(false)
+      if(result.kind==='STARTED') setWalletAmount('')
+      if(result.kind==='REJECTED') {
+        clearMarker(attempt.marker.reference)
+        sendNotification({title:'No se generó el QR',backgroundColor:'warning',description:result.message})
+        try { onSaleRejected({reference:attempt.marker.reference,message:result.message}) } catch { /* consumer side effect only */ }
+      } else if(result.kind==='UNKNOWN') sendNotification({title:'Cobro pendiente de verificar',backgroundColor:'warning',description:`Conservamos ${attempt.marker.reference}. Consulta o reintenta el mismo cobro.`})
+    } finally { saleSubmissionLock.current=false;setLoadingSale(false) }
+  }
+  finishWalletCheckout.current = checkout => {
+    const marker=markerRef.current
+    if(!marker || 'legacy' in marker || marker.reference!==checkout.saleReference) return
+    if(checkout.status==='COMPLETED') {
+      const cleared=completeControlledSale(marker.reference,marker.pendingOrderId??null,checkout.saleTotalMinor)
+      sendNotification({title:'Pago recibido',backgroundColor:'success',description:`Venta ${marker.reference} registrada.${cleared?'':' El carrito actual es de otra venta y no cambió.'}`,saleReference:marker.reference})
+      return
+    }
+    // Lo soltó una persona: no se anuncia como un rechazo del pago.
+    clearMarker(marker.reference)
+    sendNotification(checkout.status==='REVIEW'
+      ? {title:'Hay dinero por revisar',backgroundColor:'warning',description:`${checkout.problem??'El cobro se soltó con un pago recibido o por verificar.'} Avisa a quien administra las finanzas.`}
+      : {title:'Ya no se espera ese QR',backgroundColor:'warning',description:'Puedes cobrar esta venta de otra forma. No entregues el QR anterior: si alguien lo paga, quedará por revisar.'})
+  }
   const retryPendingCashSale = async () => {
     const attempt=attemptRef.current
     if(!attempt || markerRef.current?.reference!==attempt.marker.reference || !cashControl.enabled || !cashControl.known || cashControl.access?.actorId!==attempt.marker.actorId) throw new Error('El intento original no está disponible en esta sesión. Consulta la referencia.')
-    return executeControlledSale(attempt,true)
+    return attempt.wallet?executeWalletSale(attempt):executeControlledSale(attempt,true)
   }
   // Reference the server confirmed has NO payment at all (nothing was charged): it can be discarded.
   const [noChargeReference, setNoChargeReference] = useState('')
@@ -1744,6 +1880,8 @@ export const useSales = ({
     if(!marker || saleSubmissionLock.current || !cashControl.known || !cashControl.access?.canRead || (!('legacy' in marker) && marker.actorId!==cashControl.access.actorId)) throw new Error('No es posible verificar el cobro en este contexto.')
     saleSubmissionLock.current=true;setRecoveringCash(true)
     try {
+      // Un cobro con QR puede tener dinero sin venta registrada: se busca antes de decir que no hubo cobro.
+      if(mayBeWallet(marker) && await wallet.recover(marker.reference)) return marker.reference
       const evidence=await queryPaymentEvidence(marker.reference)
       if(Array.isArray(evidence) && evidence.length===0) {
         // The sale and its payment are committed together: no payment ⇒ no sale was registered.
@@ -1766,12 +1904,26 @@ export const useSales = ({
     if(!marker || saleSubmissionLock.current || noChargeReference!==marker.reference) throw new Error('Primero verifica el cobro anterior.')
     saleSubmissionLock.current=true;setRecoveringCash(true)
     try {
+      if(mayBeWallet(marker) && await wallet.recover(marker.reference)) throw new Error('Esta venta tiene un cobro con QR abierto. Termínalo o suéltalo.')
       const evidence=await queryPaymentEvidence(marker.reference)
       if(!Array.isArray(evidence) || evidence.length!==0) throw new Error('Apareció un pago para esta referencia. Verifica el cobro anterior.')
       clearMarker(marker.reference)
       setNoChargeReference('')
       sendNotification({title:'Intento descartado',backgroundColor:'success',description:`${marker.reference} no tenía cobro. Ya puedes registrar la venta.`})
     } finally {saleSubmissionLock.current=false;setRecoveringCash(false)}
+  }
+  /** El carrito que ya tiene su QR abierto no se cobra otra vez, ni con otro medio. Otro carrito igual es otra venta. */
+  const walletCartBlock = () => {
+    if (!cashControl.enabled) return null
+    if (!cartWalletReference) return null
+    let kept:PaymentAttempt[]
+    try { kept=keptWalletMarkers(localStorage,cashStore) } catch { return null }
+    const actor=cashControl.access?.actorId??''
+    const marker=kept.find(item=>item.reference===cartWalletReference)
+    if (!marker) return null
+    if (marker.actorId!==actor) return {title:'Este carrito tiene un QR de otro operador',backgroundColor:'warning' as const,description:'El cliente pudo haberlo pagado. Quien lo generó debe terminarlo o soltarlo. Si es otra venta, vacía el carrito y agrégala de nuevo.'}
+    adoptWalletMarker(marker)
+    return {title:'Esta venta tiene un QR abierto',backgroundColor:'warning' as const,description:`Termina o suelta el cobro ${marker.reference} antes de cobrar otra vez.`}
   }
   const handleSubmit = () => {
     const tableBlock = orphanTableCartBlock(data.PRODUCT, values?.tableSessionId)
@@ -1787,6 +1939,8 @@ export const useSales = ({
     })
     if (preflight === 'BUSY') return
     if (preflight) return sendNotification(preflight)
+    const walletBlock = walletCartBlock()
+    if (walletBlock) return sendNotification(walletBlock)
     const liveTaxes = withCartTaxes(data.PRODUCT, taxProfile, taxCategories)
     const audit = auditCart(data, liveTaxes.products.map(p => p.tax))
     const liveTaxIssue = taxQueryIssue || liveTaxes.issue
@@ -1927,11 +2081,18 @@ export const useSales = ({
     const submittedVariables = variablesFor(saleKeys)
     if (cashControl.enabled) {
       try {
-        const marker = buildPaymentAttempt({reference:String(code),storeId:cashStore,actorId:cashControl.access?.actorId??'',sessionId:cashControl.session?.id??'',payId:String(data.payId??''),kind:configuredKind??'',total:cashCheckout.total,received:cashCheckout.received,change:cashCheckout.change,authorizationReference,pendingOrderId:activePendingOrderId??null,...(roundingActive?{payable:cashCheckout.payable}:{})})
-        const attempt={marker,variables:{...submittedVariables,...paymentVariables(marker)},pendingOrderId:activePendingOrderId??null}
-        storeMarker(marker)
+        const marker:PaymentAttempt = {...buildPaymentAttempt({reference:String(code),storeId:cashStore,actorId:cashControl.access?.actorId??'',sessionId:cashControl.session?.id??'',payId:String(data.payId??''),kind:configuredKind??'',total:split.main??cashCheckout.total,received:cashCheckout.received,change:cashCheckout.change,authorizationReference,pendingOrderId:activePendingOrderId??null,...(roundingActive?{payable:cashCheckout.payable}:{})}),...(walletVerified?{wallet:true}:{}),...(split.part?{split:split.part}:{})}
+        const attempt={marker,variables:{...submittedVariables,...paymentVariables(marker)},pendingOrderId:activePendingOrderId??null,wallet:walletVerified,walletMode}
+        if(walletVerified) {
+          // Las dos copias antes de pedir el QR: sin ellas, cerrar la aplicación dejaría cobrar la venta otra vez.
+          try { keepWalletMarker(localStorage,marker);storeMarker(marker) } catch {
+            forgetWalletMarker(marker)
+            throw new Error('Este equipo no pudo guardar el cobro y no se generó ningún QR. Libera espacio en el navegador o usa otro medio de pago.')
+          }
+          setCartWalletReference(marker.reference)
+        } else storeMarker(marker)
         attemptRef.current=attempt
-        return executeControlledSale(attempt,false)
+        return walletVerified?executeWalletSale(attempt):executeControlledSale(attempt,false)
       } catch(e) {
         sendNotification({title:'No se pudo iniciar el cobro',backgroundColor:'warning',description:e instanceof Error?e.message:'Verifica el pago.'})
         return
@@ -2414,13 +2575,13 @@ export const useSales = ({
     Cookies.set(
       keyToSaveData,
       // El carrito y su orden en espera se guardan juntos: otra pestaña nunca deja uno sin la otra.
-      JSON.stringify(pendingLink ? { ...data, pendingLink } : { ...data, pendingLink: undefined }),
+      JSON.stringify({ ...data, pendingLink: pendingLink ?? undefined, walletReference: cartWalletReference || undefined }),
       {
         domain: typeof domain === 'string' ? domain : undefined,
         path: '/'
       }
     )
-  }, [data, domain, pendingLink])
+  }, [data, domain, pendingLink, cartWalletReference])
 
   /**
    * "Ajustar a N": sets the rejected cart line to what can still be sold (0 removes it), from the
@@ -2442,6 +2603,9 @@ export const useSales = ({
     stockShortfall,
     adjustStockShortfall,
     dismissStockShortfall,
+    /** Reparto de la venta con otro medio (efectivo + Nequi, tarjeta + transferencia…). */
+    splitPayment: { ...split, amount: splitChoice.payId && splitChoice.payId !== split.payId ? '' : splitChoice.amount, choose: setSplitChoice },
+    walletVerified, walletMode, walletModes, setWalletMode, walletSetup: wallet.setup, confirmWalletPayment: async (payment: WalletManualPayment): Promise<boolean> => cashControl.session?.id ? await wallet.confirmManual(payment,cashControl.session.id) : false, walletAmount, setWalletAmount, walletCheckout: wallet.checkout, walletBusy: wallet.busy, walletError: wallet.error, refreshWalletCheckout: wallet.refresh, nextWalletQr: wallet.nextQr, releaseWalletCheckout: wallet.release, retryWalletSettlement: wallet.retrySettlement,
     cashControl, cashSessionPaymentPolicy, sessionPaymentSelection, checkoutPaymentMethods, paymentMethodIssue: cashControl.enabled && cashControl.known ? (sessionPaymentIssue || methodResolution.issue) : '', paymentConfirmationBlocker: gate.reason, checkoutAmountIssue: quotedCheckoutIssue, checkoutDiagnostics, paymentConfirmed, paymentConfirmationReady, confirmCurrentPayment, pendingCashReference, cashStorageIssue, cashOperationLocked, recoveringCash, resolvePendingCashReference, retryPendingCashSale, discardPendingCashReference, canDiscardPendingCash: Boolean(pendingCashReference && noChargeReference===pendingCashReference), canRetryPendingCashSale: Boolean(pendingCashReference && attemptRef.current && cashControl.known && cashControl.access?.actorId===attemptRef.current.marker.actorId),
     loading: loading || loadingSale,
     loadingExtraProduct,

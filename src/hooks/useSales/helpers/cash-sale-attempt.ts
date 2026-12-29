@@ -1,5 +1,7 @@
 import { formatMinor, minor, moneyNumber } from 'exact-cart-totals'
 
+import type { SplitPart } from './split-payment'
+
 export type PaymentAttempt = {
   reference: string; storeId: string; actorId: string; sessionId: string; payId: string
   kind: string; amountMinor: string; tenderedMinor: string | null; changeMinor: string | null; pendingOrderId?: string | null
@@ -7,6 +9,10 @@ export type PaymentAttempt = {
   settlementMinor?: string | null
   /** PAY-5: referencia de autorización del datáfono o de la transferencia (opcional; solo si el cajero la escribe). */
   authorizationReference?: string | null
+  /** Cobro con QR confirmado por el proveedor: no depende de cómo esté clasificado hoy el medio. */
+  wallet?: boolean
+  /** Otra parte de la venta, pagada con otro medio; `amountMinor` es solo lo del medio principal. */
+  split?: SplitPart
 }
 /** PAY-5: medios en los que se ofrece la referencia de autorización (opcional: no toda transferencia la trae). */
 export const AUTHORIZATION_REFERENCE_KINDS = ['CARD', 'BANK_TRANSFER']
@@ -63,7 +69,7 @@ export function buildPaymentAttempt(input: {
  * @returns Variables de la mutación.
  */
 export function paymentVariables(attempt: PaymentAttempt) {
-  return { cashSessionId: attempt.sessionId, paymentInput: {
+  const main = {
     methodId: attempt.payId, amountApplied: formatMinor(BigInt(attempt.amountMinor)),
     cashTendered: attempt.tenderedMinor === null ? null : formatMinor(BigInt(attempt.tenderedMinor)),
     expectedChange: attempt.changeMinor === null ? null : formatMinor(BigInt(attempt.changeMinor)),
@@ -72,7 +78,15 @@ export function paymentVariables(attempt: PaymentAttempt) {
     ...(present(attempt.settlementMinor) && attempt.settlementMinor !== attempt.amountMinor
       ? { cashRounding: BigInt(attempt.settlementMinor) > BigInt(attempt.amountMinor) ? 'UP' : 'DOWN' } : {}),
     ...(present(attempt.authorizationReference) ? { authorizationReference: attempt.authorizationReference } : {})
-  }}
+  }
+  const { split } = attempt
+  if (!split) return { cashSessionId: attempt.sessionId, paymentInput: main }
+  const amount = formatMinor(BigInt(split.amountMinor))
+  const cash = split.kind === 'CASH'
+  return { cashSessionId: attempt.sessionId, paymentInputs: [main, {
+    methodId: split.payId, amountApplied: amount, cashTendered: cash ? amount : null, expectedChange: cash ? '0.00' : null,
+    idempotencyKey: `payment:${attempt.reference}:2`, confirmed: true
+  }] }
 }
 /**
  * Lee el intento de pago guardado y descarta el que no corresponde.
@@ -94,6 +108,9 @@ export function readMarker(raw: string | null, storeId: string): PendingMarker |
   if(!validMinor(m.amountMinor) || (m.kind==='CASH' ? !validMinor(m.tenderedMinor)||!validMinor(m.changeMinor)||BigInt(m.tenderedMinor!)-BigInt(m.changeMinor!)!==BigInt(physical) : m.tenderedMinor!==null||m.changeMinor!==null)) throw new Error('Importes pendientes no verificables')
   if (m.authorizationReference !== null && m.authorizationReference !== undefined && (typeof m.authorizationReference !== 'string' || m.authorizationReference.length > 100)) throw new Error('Referencia de autorización no verificable')
   if (m.pendingOrderId !== null && m.pendingOrderId !== undefined && (typeof m.pendingOrderId !== 'string' || m.pendingOrderId.length>200)) throw new Error('Orden pendiente no verificable')
+  if (m.wallet !== undefined && typeof m.wallet !== 'boolean') throw new Error('Referencia de cobro inválida. Requiere revisión administrativa.')
+  if (m.split !== undefined && (m.kind === 'CASH' || !m.split || typeof m.split.payId !== 'string' || !m.split.payId.trim() || m.split.payId === m.payId ||
+    !['CASH','CARD','BANK_TRANSFER','DIGITAL_WALLET','OTHER'].includes(m.split.kind) || !validMinor(m.split.amountMinor) || BigInt(m.split.amountMinor) === ZERO)) throw new Error('Importes pendientes no verificables')
   for (const v of [m.amountMinor,m.tenderedMinor,m.changeMinor,m.settlementMinor ?? null]) if (v!==null) moneyNumber(BigInt(v))
   return m
 }
@@ -103,11 +120,14 @@ export function readMarker(raw: string | null, storeId: string): PendingMarker |
  * @param rows Pagos devueltos por el servidor.
  */
 export function assertPaymentEvidence(marker: PendingMarker, rows: unknown): void {
-  if (!Array.isArray(rows) || rows.length !== 1) throw new Error('No existe un único pago verificable para esta referencia. No registres otra venta.')
-  const p = rows[0]
-  if (!p || p.status !== 'CONFIRMED' || p.direction !== 'COLLECTION') throw new Error('No existe un cobro confirmado')
+  const { split } = 'legacy' in marker ? { split: undefined } : marker
+  if (!Array.isArray(rows) || rows.length !== (split ? 2 : 1)) throw new Error('No existe un único pago verificable para esta referencia. No registres otra venta.')
+  const p = split && !('legacy' in marker) ? rows.find(row => row?.payId === marker.payId) : rows[0]
+  if (!p || rows.some(row => row?.status !== 'CONFIRMED' || row.direction !== 'COLLECTION')) throw new Error('No existe un cobro confirmado')
   if ('legacy' in marker) throw new Error('El intento anterior no contiene datos suficientes para comprobar que es el mismo cobro. Consulta la venta y solicita revisión administrativa.')
   if (p.sessionId !== marker.sessionId || p.payId !== marker.payId || p.paymentKind !== marker.kind || p.amountAppliedMinor !== marker.amountMinor || p.settlementAmountMinor !== (marker.settlementMinor ?? marker.amountMinor) || p.roundingDeltaMinor !== (BigInt(marker.settlementMinor ?? marker.amountMinor) - BigInt(marker.amountMinor)).toString() || p.cashTenderedMinor !== marker.tenderedMinor || p.cashChangeMinor !== marker.changeMinor) throw new Error('La evidencia no coincide con el intento original. Requiere revisión administrativa.')
+  const other = split ? rows.find(row => row !== p) : null
+  if (split && (other?.sessionId !== marker.sessionId || other.payId !== split.payId || other.paymentKind !== split.kind || other.amountAppliedMinor !== split.amountMinor || other.settlementAmountMinor !== split.amountMinor)) throw new Error('La evidencia no coincide con el intento original. Requiere revisión administrativa.')
 }
 /**
  * Clasifica la respuesta al registrar una venta.
@@ -121,4 +141,69 @@ export function classifySaleResponse(response: any, reference: string, storeId?:
   if (sale?.success === true && sale.data?.pCodeRef === reference && (!storeId || sale.data?.idStore === storeId)) return 'CONFIRMED'
   if (sale?.success === false && !response?.errors?.length && !response?.error && !/referencia.*(existe|original)|verifica.*pago original|idempotenc/i.test(String(sale.message??''))) return 'REJECTED'
   return 'UNKNOWN'
+}
+
+type MarkerStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
+const walletPrefix = (storeId: string): string => `pos:pending-wallet-sale:${storeId}:`
+/**
+ * Una clave por cobro: dos pestañas del mismo operador no se pisan.
+ * @param marker intento del cobro
+ * @returns clave de su copia
+ */
+export const walletMarkerKey = (marker: PaymentAttempt): string => `${walletPrefix(marker.storeId)}${marker.actorId}:${marker.reference}`
+
+/**
+ * El cobro puede tener dinero en el proveedor sin venta registrada: hay que buscarlo allí antes de decir que no hubo.
+ * Un marcador anterior no trae `wallet`; se reconoce por la clase del medio.
+ * @param marker intento pendiente
+ * @returns si pudo cobrarse con QR
+ */
+export const mayBeWallet = (marker: PendingMarker | null): marker is PaymentAttempt =>
+  marker !== null && !('legacy' in marker) && (marker.wallet === true || marker.kind === 'DIGITAL_WALLET')
+
+/**
+ * Un cobro con QR sigue vivo aunque se cierre la aplicación, igual que el carrito: su referencia se guarda por
+ * comercio y operador para no cobrar la misma venta dos veces al volver.
+ * @param storage almacenamiento que sobrevive al cierre
+ * @param marker intento del cobro
+ */
+export function keepWalletMarker(storage: MarkerStorage, marker: PaymentAttempt): void {
+  storage.setItem(walletMarkerKey(marker), JSON.stringify(marker))
+}
+
+/**
+ * @param storage almacenamiento que sobrevive al cierre
+ * @param storeId comercio activo
+ * @returns cobros con QR abiertos en este equipo; un dato ilegible se descarta porque el servidor conserva el cobro
+ */
+export function keptWalletMarkers(storage: MarkerStorage, storeId: string): PaymentAttempt[] {
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter((key): key is string => key?.startsWith(walletPrefix(storeId)) === true)
+  return keys.flatMap(key => {
+    try {
+      const marker = readMarker(storage.getItem(key), storeId)
+      return mayBeWallet(marker) ? [marker] : []
+    } catch {
+      storage.removeItem(key)
+      return []
+    }
+  })
+}
+
+/**
+ * @param storage almacenamiento que sobrevive al cierre
+ * @param storeId comercio activo
+ * @param actorId operador actual
+ * @param reference QR generado para el carrito en pantalla. Dos clientes pueden llevar lo mismo: los productos no identifican la venta
+ * @returns el cobro que quedó abierto para ese carrito, o null
+ */
+export function keptWalletMarker(storage: MarkerStorage, storeId: string, actorId: string, reference: string): PaymentAttempt | null {
+  return keptWalletMarkers(storage, storeId).find(marker => marker.actorId === actorId && marker.reference === reference) ?? null
+}
+
+/**
+ * @param storage almacenamiento que sobrevive al cierre
+ * @param marker intento que terminó; los demás no se tocan
+ */
+export function dropWalletMarker(storage: MarkerStorage, marker: PaymentAttempt): void {
+  storage.removeItem(walletMarkerKey(marker))
 }

@@ -39,7 +39,12 @@ type Definition = {
   /** Additive figure of an interval. */
   pick?: (point: SalesTrendPoint) => number
   /** Ratio of two additive figures: `numerator ÷ denominator` (× 100 for percent). */
-  ratio?: { numerator: (point: SalesTrendPoint) => number, denominator: (point: SalesTrendPoint) => number }
+  ratio?: {
+    numerator: (point: SalesTrendPoint) => number
+    denominator: (point: SalesTrendPoint) => number
+    /** A negative numerator has no meaning (a ticket below zero): the interval has no figure. */
+    positiveOnly?: boolean
+  }
   /** Authoritative period total from the backend, when it has one. */
   total?: (trend: SalesTrend) => number
   unavailableReason?: string
@@ -141,7 +146,7 @@ const DEFINITIONS: readonly Definition[] = [
     group: 'Operaciones',
     unit: 'money',
     formula: 'Por intervalo: ventas brutas ÷ pedidos del intervalo. Total del periodo: neto de las ventas efectivas ÷ su cantidad. Nunca es un promedio de promedios.',
-    ratio: { numerator: (point) => point.grossRevenue, denominator: (point) => point.orders },
+    ratio: { numerator: (point) => point.grossRevenue, denominator: (point) => point.orders, positiveOnly: true },
     total: (trend) => trend.averageTicket
   },
   {
@@ -182,10 +187,10 @@ const scaleOf = (unit: SalesMetricUnit): number => (unit === 'count' ? 1 : CENTS
  * @param denominator - Denominator in minor units.
  * @param percent - Whether the result is a percentage.
  * @param denominatorScale - Minor units per unit of the denominator.
- * @returns The ratio rounded to 2 decimals, or null for a zero denominator.
+ * @returns The ratio rounded to 2 decimals, or null without a positive denominator.
  */
 const divide = (numerator: number, denominator: number, percent: boolean, denominatorScale: number): number | null => {
-  if (denominator === 0) return null
+  if (denominator <= 0) return null
   // numerator is in cents; the result is in cents (money) or hundredths of a percent.
   const raw = percent
     ? (numerator * 100 * CENTS) / denominator
@@ -227,10 +232,13 @@ const buildSeries = (
   }
 
   if (definition.ratio) {
-    const { numerator, denominator } = definition.ratio
+    const { numerator, denominator, positiveOnly = false } = definition.ratio
     const percent = definition.unit === 'percent'
     // Denominator: money for a percentage, a count for the ticket.
     const denominatorScale = percent ? CENTS : 1
+    // Corrections of older sales can leave an interval with a negative gross amount.
+    const ratioOf = (top: number, bottom: number): number | null =>
+      (positiveOnly && top < 0 ? null : divide(top, bottom, percent, denominatorScale))
     let sumNumerator = 0
     let sumDenominator = 0
     const values = points.map((point, index): number | null => {
@@ -240,11 +248,9 @@ const buildSeries = (
       sumNumerator += top
       sumDenominator += bottom
       // Accumulated ratio = Σ numerator ÷ Σ denominator, not a mean of ratios.
-      return mode === 'cumulative'
-        ? divide(sumNumerator, sumDenominator, percent, denominatorScale)
-        : divide(top, bottom, percent, denominatorScale)
+      return mode === 'cumulative' ? ratioOf(sumNumerator, sumDenominator) : ratioOf(top, bottom)
     })
-    return { values, total: divide(sumNumerator, sumDenominator, percent, denominatorScale) }
+    return { values, total: ratioOf(sumNumerator, sumDenominator) }
   }
 
   return { values: points.map(() => null), total: null }
@@ -297,10 +303,12 @@ export const buildSalesTrendModel = (
     const current = buildSeries(definition, points, mode, started)
     const previous = buildSeries(definition, previousPoints, mode, previousPoints.length)
     // Like for like: both periods over the intervals already started.
-    const comparableCurrent = buildSeries(definition, points, 'interval', comparable).total
-    const comparablePrevious = previousPoints.length > 0
-      ? buildSeries(definition, previousPoints, 'interval', comparable).total
-      : null
+    const comparableCurrent = !isPartial || comparable === started
+      ? current.total
+      : buildSeries(definition, points, 'interval', comparable).total
+    const comparablePrevious = !previousPoints.length ? null
+      : !isPartial || comparable === previousPoints.length ? previous.total
+        : buildSeries(definition, previousPoints, 'interval', comparable).total
     const backendTotal = definition.total ? definition.total(trend) : undefined
 
     metrics[definition.id] = {
@@ -335,6 +343,7 @@ export const buildSalesTrendModel = (
     comparableIntervals: comparable,
     hasSales,
     hasRefunds,
+    corrections: points.map((point) => ({ amount: point.corrections ?? 0, count: point.correctionCount ?? 0 })),
     isEmpty: !hasSales && !hasRefunds
   }
 }

@@ -1,3 +1,4 @@
+import { buildSalesTrendInsights } from './insights'
 import { buildSalesTrendModel, percentageChange, SALES_METRIC_IDS } from './metrics'
 import { buildSalesPeriodFilter, resolveSalesPeriodRange } from './periods'
 
@@ -280,5 +281,84 @@ describe('sales periods', () => {
       preset: 'custom', from: '2026-03-16', to: '2026-03-16', timezone: 'Asia/Tokyo'
     })
     expect(buildSalesPeriodFilter('custom', { now })).toBeNull()
+  })
+})
+
+describe('new presets', () => {
+  it('resolves weeks (Monday first), the quarter and 15 days across month and year limits', () => {
+    expect(resolveSalesPeriodRange('last15', '2026-12-29')).toEqual({ from: '2026-12-15', to: '2026-12-29' })
+    expect(resolveSalesPeriodRange('last15', '2028-03-05')).toEqual({ from: '2028-02-20', to: '2028-03-05' })
+    expect(resolveSalesPeriodRange('thisWeek', '2027-01-03')).toEqual({ from: '2026-12-28', to: '2027-01-03' })
+    expect(resolveSalesPeriodRange('lastWeek', '2027-01-04')).toEqual({ from: '2026-12-28', to: '2027-01-03' })
+    expect(resolveSalesPeriodRange('thisQuarter', '2026-02-10')).toEqual({ from: '2026-01-01', to: '2026-03-31' })
+    expect(resolveSalesPeriodRange('thisQuarter', '2026-12-29')).toEqual({ from: '2026-10-01', to: '2026-12-31' })
+  })
+})
+
+describe('corrections of older sales', () => {
+  const corrected = trendOf([
+    point('2026-12-01', { grossRevenue: 100, orders: 2 }),
+    point('2026-12-02', { grossRevenue: -30, orders: 1, corrections: -50, correctionCount: 1 })
+  ])
+
+  it('keeps the real negative figure and says how much of it are corrections', () => {
+    const model = buildSalesTrendModel(corrected)!
+    expect(model.metrics.net.values).toEqual([100, -30])
+    expect(model.corrections).toEqual([{ amount: 0, count: 0 }, { amount: -50, count: 1 }])
+  })
+
+  it('has no ticket or refund rate over a negative gross amount', () => {
+    const model = buildSalesTrendModel(corrected)!
+    expect(model.metrics.averageTicket.values).toEqual([50, null])
+    expect(model.metrics.refundRate.values).toEqual([0, null])
+  })
+
+  it('reads a payload without the correction fields as none', () => {
+    expect(buildSalesTrendModel(trendOf([point('2026-12-01')]))!.corrections).toEqual([{ amount: 0, count: 0 }])
+  })
+})
+
+describe('buildSalesTrendInsights', () => {
+  const trend = trendOf([
+    point('2026-12-01', { grossRevenue: 10, orders: 1 }),
+    point('2026-12-02'),
+    point('2026-12-03', { grossRevenue: 40.01, orders: 3 }),
+    point('2026-12-04', { grossRevenue: 5, orders: 1 }),
+    point('2026-12-05', { grossRevenue: 1, orders: 1, status: 'open' }),
+    point('2026-12-06', { status: 'future' })
+  ])
+
+  it('leaves out the interval in progress and counts the idle ones apart', () => {
+    expect(buildSalesTrendInsights(trend, 'net')).toEqual({
+      intervals: 4,
+      idleIntervals: 1,
+      best: { index: 2, value: 40.01 },
+      worst: { index: 3, value: 5 },
+      average: 13.75,
+      median: 7.5
+    })
+  })
+
+  it('has nothing to say about ratios, unavailable indicators or a single interval', () => {
+    expect(buildSalesTrendInsights(trend, 'averageTicket')).toBeNull()
+    expect(buildSalesTrendInsights(trend, 'cogs')).toBeNull()
+    expect(buildSalesTrendInsights(trendOf([point('2026-12-01', { grossRevenue: 10, orders: 1 })]), 'net')).toBeNull()
+    expect(buildSalesTrendInsights(null, 'net')).toBeNull()
+  })
+
+  it('names no best or worst without activity', () => {
+    expect(buildSalesTrendInsights(trendOf([point('2026-12-01'), point('2026-12-02')]), 'net')).toMatchObject({ best: null, worst: null, idleIntervals: 2, average: 0 })
+  })
+
+  it('does not call a week cut by the period the worst one', () => {
+    const weeks = ['2026-09-28', '2026-10-05', '2026-10-12', '2026-10-19'].map((bucket, index) => (
+      point(bucket, { grossRevenue: index === 0 ? 4 : 7 + index, orders: 1 })
+    ))
+    const quarter: SalesTrend = {
+      ...trendOf(weeks), granularity: 'week', range: { startAt: '2026-10-01T05:00:00.000Z', endAt: '2026-10-26T05:00:00.000Z', timezone: 'America/Bogota' }
+    }
+    expect(buildSalesTrendInsights(quarter, 'net')).toMatchObject({ intervals: 3, worst: { index: 1, value: 8 }, best: { index: 3 }, average: 9 })
+    const months = { ...quarter, granularity: 'month' as const, points: ['2026-10', '2026-11', '2026-12'].map((bucket) => point(bucket, { grossRevenue: 5, orders: 1 })), range: { startAt: '2026-10-15T05:00:00.000Z', endAt: '2027-01-01T05:00:00.000Z', timezone: 'America/Bogota' } }
+    expect(buildSalesTrendInsights(months, 'net')?.intervals).toBe(2)
   })
 })
