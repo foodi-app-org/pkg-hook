@@ -6,9 +6,10 @@ import type { WalletCheckout } from './types'
 
 /** El estado viene siempre del servidor: la caja nunca decide que un cobro terminó ni que no existió. */
 type Reply = WalletCheckout | null | Error
-const mockSetup = { refetch: 0, focus: [] as Array<() => void> }
+const mockSetup = { refetch: 0, focus: [] as Array<() => void>, skips: [] as boolean[] }
 const mockServer = { query: [] as Reply[], mutate: [] as Reply[], sent: [] as Array<{ name: string; variables: Record<string, unknown> }>, hold: null as Promise<void> | null }
 const graphQLError = (message: string, code: string): Error => Object.assign(new Error(message), { graphQLErrors: [{ message, extensions: { code } }] })
+const previousWalletFlag = process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED
 
 jest.mock('@apollo/client', () => {
   const nameOf = (document: { definitions: Array<{ name?: { value: string } }> }): string => document.definitions[0].name?.value ?? ''
@@ -27,7 +28,10 @@ jest.mock('@apollo/client', () => {
       return { data: { result: reply } }
     }
   }
-  return { ...(jest.requireActual('@apollo/client') as object), useApolloClient: () => client, useQuery: () => ({ data: { walletPaymentSetup: { enabled: true, payId: 'nequi' } }, refetch: async () => { mockSetup.refetch += 1 } }) }
+  return { ...(jest.requireActual('@apollo/client') as object), useApolloClient: () => client, useQuery: (_query: unknown, options: { skip?: boolean }) => {
+    mockSetup.skips.push(Boolean(options?.skip))
+    return { data: { walletPaymentSetup: { enabled: true, payId: 'nequi' } }, refetch: async () => { mockSetup.refetch += 1 } }
+  } }
 })
 
 const checkout = (change: Partial<WalletCheckout> = {}): WalletCheckout => ({
@@ -50,13 +54,32 @@ describe('useWalletCheckout', () => {
   const tick = async () => { await act(async () => { await jest.advanceTimersByTimeAsync(WALLET_POLL_MS + 10) }) }
 
   beforeEach(() => {
+    process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED = 'true'
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, window: globalThis, HTMLIFrameElement: class {}, addEventListener: (name: string, listener: () => void) => { if (name === 'focus') mockSetup.focus.push(listener) }, removeEventListener: () => undefined })
     jest.useFakeTimers()
     Object.assign(mockServer, { query: [null], mutate: [], sent: [], hold: null })
+    mockSetup.skips = []
     finished.mockClear()
     root = createRoot(container())
   })
-  afterEach(async () => { await act(async () => { root.unmount() }); jest.useRealTimers() })
+  afterEach(async () => {
+    await act(async () => { root.unmount() })
+    jest.useRealTimers()
+    if (previousWalletFlag === undefined) delete process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED
+    else process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED = previousWalletFlag
+  })
+
+  it('apagado no consulta ni recupera cobros aunque exista una referencia anterior', async () => {
+    process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED = 'false'
+    await render('T-1')
+    expect(hook.setup).toBeNull()
+    expect(mockSetup.skips).toContain(true)
+    expect(hook.checkout).toBeNull()
+    expect(mockServer.sent).toEqual([])
+    await expect(hook.recover('T-1')).rejects.toThrow('desactivados')
+    expect(await hook.start({}, 'T-1')).toMatchObject({ kind: 'REJECTED' })
+    expect(mockServer.sent).toEqual([])
+  })
 
   it('sigue el cobro y avisa una sola vez cuando el servidor lo termina', async () => {
     await render('T-1')

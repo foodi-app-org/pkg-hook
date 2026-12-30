@@ -8,6 +8,7 @@ import type { WalletCheckout } from '../useWalletPayments'
  * vivo o pagado no se puede volver a cobrar, y un intento sin respuesta nunca se da por no cobrado.
  */
 type Notice = { title: string, description: string }
+const previousWalletFlag = process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED
 const mockServer = {
   checkouts: new Map<string, WalletCheckout>(),
   /** LOST: se crea y la respuesta no llega. DOWN: tampoco se puede consultar después. REJECT: no se crea. */
@@ -165,6 +166,7 @@ describe('useSales: cobro con QR verificado', () => {
   const operator = async (tab: Tab, actor: string) => { mockServer.actor = actor; await run(tab, tab.render) }
 
   beforeEach(() => {
+    process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED = 'true'
     jest.useFakeTimers()
     changes = []; listeners = []
     local = memory((key, newValue) => { changes.push({ key, newValue, from: current }) })
@@ -177,7 +179,20 @@ describe('useSales: cobro con QR verificado', () => {
     mockCookies.clear(); mockServer.checkouts.clear(); success.mockClear(); notices.length = 0
     Object.assign(mockServer, { verified: true, manualQr: false, start: 'OK', down: false, wait: null, started: [], sales: [], manual: [], confirm: false, kind: 'DIGITAL_WALLET', actor: 'ana' })
   })
-  afterEach(() => { [...open].forEach(item => { item.close() }); jest.useRealTimers() })
+  afterEach(() => {
+    [...open].forEach(item => { item.close() })
+    jest.useRealTimers()
+    if (previousWalletFlag === undefined) delete process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED
+    else process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED = previousWalletFlag
+  })
+
+  it('sin habilitación QR la caja no ofrece modalidades ni consulta el módulo', async () => {
+    process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED = 'false'
+    const tab = await mount()
+    expect(tab.sales().walletModes).toEqual([])
+    expect(tab.sales().walletSetup).toBeNull()
+    expect(mockServer.started).toEqual([])
+  })
 
   it('genera el QR, no toca el carrito y al confirmarse entrega el total del cobro', async () => {
     const tab = await mount()

@@ -38,8 +38,11 @@ export const walletErrorText = (error: unknown): string => serverError(error)?.m
  * @returns Estado y acciones del cobro.
  */
 export function useWalletCheckout ({ skip, reference, onFinished }: { skip: boolean; reference: string; onFinished: (checkout: WalletCheckout) => void }) {
+  // El frontend publicado puede incluir la interfaz QR antes de que el backend tenga ese módulo.
+  // Sin habilitación explícita no se consulta ni se ejecuta ninguna operación de cobro QR.
+  const disabled = skip || process.env.NEXT_PUBLIC_WALLET_PAYMENTS_ENABLED !== 'true'
   const client = useApolloClient()
-  const { data, error: setupError, refetch } = useQuery<{ walletPaymentSetup: WalletPaymentSetup }>(WALLET_PAYMENT_SETUP, { skip, fetchPolicy: 'cache-and-network' })
+  const { data, error: setupError, refetch } = useQuery<{ walletPaymentSetup: WalletPaymentSetup }>(WALLET_PAYMENT_SETUP, { skip: disabled, fetchPolicy: 'cache-and-network' })
   /** El QR lo pudo reemplazar o pausar otra persona. Si no se puede leer, queda lo último conocido. */
   const reloadSetup = useCallback(async (): Promise<void> => { await refetch().catch(() => undefined) }, [refetch])
   const [checkout, setCheckout] = useState<WalletCheckout | null>(null)
@@ -52,13 +55,13 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
 
   notify.current = onFinished
   wanted.current = reference
-  const current = checkout !== null && checkout.saleReference === reference ? checkout : null
+  const current = !disabled && checkout !== null && checkout.saleReference === reference ? checkout : null
   const currentId = current?.id
   const status = current?.status
   const receivedMinor = current?.receivedMinor
 
   useEffect(() => {
-    if (skip) return undefined
+    if (disabled) return undefined
     const reload = (): void => { void reloadSetup() }
     // Sin configuración la caja no sabría que ese medio se cobra con QR: se insiste.
     const retry = setupError ? setInterval(reload, SETUP_RETRY_MS) : undefined
@@ -66,12 +69,13 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
     window.addEventListener('focus', reload)
 
     return () => { window.removeEventListener('focus', reload); clearInterval(retry) }
-  }, [skip, setupError, reloadSetup])
+  }, [disabled, setupError, reloadSetup])
 
   // Lo que se avisó era sobre un estado anterior.
   useEffect(() => { setError('') }, [status, receivedMinor])
 
   const lookup = useCallback(async (saleReference: string): Promise<WalletCheckout | null> => {
+    if (disabled) throw new Error('Los cobros QR están desactivados en esta versión.')
     try {
       const result = await client.query<{ walletCheckout: WalletCheckout | null }>({ query: WALLET_CHECKOUT, variables: { saleReference }, ...STRICT })
 
@@ -80,7 +84,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
       if (walletErrorCode(failure) === 'WALLET_DISABLED') return null
       throw failure
     }
-  }, [client])
+  }, [client, disabled])
 
   /** Encuentra el cobro que quedó abierto. Lanza si no se pudo saber: no saber no es «no hay». */
   const recover = useCallback(async (saleReference: string): Promise<boolean> => {
@@ -92,6 +96,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
   }, [lookup])
 
   const mutate = useCallback(async (mutation: DocumentNode, variables: Record<string, unknown>): Promise<WalletCheckout> => {
+    if (disabled) throw new Error('Los cobros QR están desactivados en esta versión.')
     const result = await client.mutate<Record<string, WalletCheckout>>({ mutation, variables, ...STRICT })
     const next = Object.values(result.data ?? {})[0]
 
@@ -101,7 +106,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
     setCheckout(next)
 
     return next
-  }, [client])
+  }, [client, disabled])
 
   const act = useCallback(async (mutation: DocumentNode, variables: Record<string, unknown>): Promise<boolean> => {
     setBusy(true)
@@ -110,6 +115,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
   }, [mutate])
 
   const start = useCallback(async (sale: Record<string, unknown>, saleReference: string, amount?: string, mode: WalletMode = 'VERIFIED'): Promise<WalletStart> => {
+    if (disabled) return { kind: 'REJECTED', message: 'Los cobros QR están desactivados en esta versión.' }
     setError('')
     try {
       // Antes de mostrar el QR fijo: el que se ve debe ser el vigente.
@@ -124,7 +130,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
       if (!serverError(failure)) return { kind: 'UNKNOWN', message }
       try { return await recover(saleReference) ? { kind: 'STARTED' } : { kind: 'REJECTED', message } } catch { return { kind: 'UNKNOWN', message } }
     }
-  }, [mutate, recover, reloadSetup])
+  }, [disabled, mutate, recover, reloadSetup])
 
   /**
    * El identificador se conserva hasta que el servidor responde: repetir tras perder la conexión no acredita el ingreso dos veces.
@@ -154,7 +160,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
   }, [currentId, receivedMinor, mutate])
 
   useEffect(() => {
-    if (skip || !reference || currentId) return undefined
+    if (disabled || !reference || currentId) return undefined
     let active = true
     let timer: ReturnType<typeof setTimeout>
     // Se insiste hasta encontrarlo: otra pestaña puede estar creándolo, o el servidor no respondió.
@@ -167,7 +173,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
     void find()
 
     return () => { active = false; clearTimeout(timer) }
-  }, [skip, reference, currentId, recover])
+  }, [disabled, reference, currentId, recover])
 
   useEffect(() => {
     if (status !== 'OPEN' || !currentId) return undefined
@@ -197,7 +203,7 @@ export function useWalletCheckout ({ skip, reference, onFinished }: { skip: bool
   }, [current])
 
   return {
-    setup: data?.walletPaymentSetup ?? null, checkout: current, busy, error, start, recover, confirmManual,
+    setup: disabled ? null : data?.walletPaymentSetup ?? null, checkout: current, busy, error, start, recover, confirmManual,
     refresh: async (): Promise<boolean> => { if (!currentId) return false; const done = await act(REFRESH_WALLET_CHECKOUT, { id: currentId }); return done },
     nextQr: async (amount?: string): Promise<boolean> => { if (!currentId) return false; const done = await act(NEXT_WALLET_QR, { id: currentId, amount: amount || null }); return done },
     release: async (reason?: string): Promise<boolean> => { if (!currentId) return false; const done = await act(RELEASE_WALLET_CHECKOUT, { id: currentId, reason: reason || null }); return done },
