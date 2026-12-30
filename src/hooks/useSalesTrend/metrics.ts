@@ -26,9 +26,15 @@ const CENTS = 100
  * @param value - Amount in major units.
  * @returns The amount in integer minor units.
  */
-const toMinor = (value: number): number => Math.round(value * CENTS)
-
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const safeMinor = (value: number, scale: number): number | null => {
+  const scaled = value * scale
+  const result = Math.round(scaled)
+  // GraphQL money is emitted in whole minor units. A half cent or fractional
+  // count is incomplete data, not a value the chart may silently round.
+  return Number.isSafeInteger(result) && Math.abs(scaled - result) <= 1e-6 ? result : null
+}
+const toMinor = (value: number): number => safeMinor(value, CENTS) ?? Number.NaN
 
 type Definition = {
   id: SalesMetricId
@@ -190,15 +196,23 @@ const scaleOf = (unit: SalesMetricUnit): number => (unit === 'count' ? 1 : CENTS
  * @returns The ratio rounded to 2 decimals, or null without a positive denominator.
  */
 const divide = (numerator: number, denominator: number, percent: boolean, denominatorScale: number): number | null => {
-  if (denominator <= 0) return null
-  // numerator is in cents; the result is in cents (money) or hundredths of a percent.
-  const raw = percent
-    ? (numerator * 100 * CENTS) / denominator
-    : (numerator * denominatorScale) / denominator
-  return Math.round(raw) / CENTS
+  if (denominator <= 0 || !Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator)) return null
+  // Round in integers: numerator is cents, and the result is cents of money
+  // or hundredths of a percent. Negative ties follow Math.round (toward zero).
+  const scaled = BigInt(numerator) * BigInt(percent ? 100 * CENTS : denominatorScale)
+  const base = BigInt(denominator)
+  const magnitude = scaled < 0n ? -scaled : scaled
+  const whole = magnitude / base
+  const remainder = magnitude % base
+  const twice = remainder * 2n
+  const rounded = whole + (twice > base || (scaled >= 0n && twice === base) ? 1n : 0n)
+  const signed = scaled < 0n ? -rounded : rounded
+  return signed <= BigInt(Number.MAX_SAFE_INTEGER) && signed >= BigInt(Number.MIN_SAFE_INTEGER)
+    ? Number(signed) / CENTS
+    : null
 }
 
-type Series = { values: Array<number | null>, total: number | null }
+type Series = { values: Array<number | null>, total: number | null, complete: boolean }
 
 /**
  * Builds the series of one metric for a set of points.
@@ -220,15 +234,17 @@ const buildSeries = (
   if (definition.pick) {
     const pick = definition.pick
     let running = 0
+    let complete = true
     const values = points.map((point, index): number | null => {
       if (index >= until) return null
       const raw = pick(point)
-      if (!isNumber(raw)) return null
-      const minor = Math.round(raw * scale)
+      const minor = isNumber(raw) ? safeMinor(raw, scale) : null
+      if (minor === null || !Number.isSafeInteger(running + minor)) { complete = false; return null }
       running += minor
+      if (mode === 'cumulative' && !complete) return null
       return (mode === 'cumulative' ? running : minor) / scale
     })
-    return { values, total: running / scale }
+    return { values, total: complete ? running / scale : null, complete }
   }
 
   if (definition.ratio) {
@@ -241,19 +257,26 @@ const buildSeries = (
       (positiveOnly && top < 0 ? null : divide(top, bottom, percent, denominatorScale))
     let sumNumerator = 0
     let sumDenominator = 0
+    let complete = true
     const values = points.map((point, index): number | null => {
       if (index >= until) return null
-      const top = toMinor(numerator(point))
-      const bottom = Math.round(denominator(point) * denominatorScale)
+      const rawTop = numerator(point)
+      const rawBottom = denominator(point)
+      const top = isNumber(rawTop) ? safeMinor(rawTop, CENTS) : null
+      const bottom = isNumber(rawBottom) ? safeMinor(rawBottom, denominatorScale) : null
+      if (top === null || bottom === null || !Number.isSafeInteger(sumNumerator + top) || !Number.isSafeInteger(sumDenominator + bottom)) {
+        complete = false
+        return null
+      }
       sumNumerator += top
       sumDenominator += bottom
       // Accumulated ratio = Σ numerator ÷ Σ denominator, not a mean of ratios.
-      return mode === 'cumulative' ? ratioOf(sumNumerator, sumDenominator) : ratioOf(top, bottom)
+      return mode === 'cumulative' ? (complete ? ratioOf(sumNumerator, sumDenominator) : null) : ratioOf(top, bottom)
     })
-    return { values, total: ratioOf(sumNumerator, sumDenominator) }
+    return { values, total: complete ? ratioOf(sumNumerator, sumDenominator) : null, complete }
   }
 
-  return { values: points.map(() => null), total: null }
+  return { values: points.map(() => null), total: null, complete: false }
 }
 
 /**
@@ -322,7 +345,8 @@ export const buildSalesTrendModel = (
       additive: Boolean(definition.pick),
       values: current.values,
       previousValues: points.map((_, index) => (index < previous.values.length ? previous.values[index] : null)),
-      total: !available ? null : isNumber(backendTotal) ? backendTotal : current.total,
+      total: !available || !current.complete ? null : isNumber(backendTotal) && safeMinor(backendTotal, scaleOf(definition.unit)) !== null
+        ? backendTotal : current.total,
       previousTotal: available ? comparablePrevious : null,
       comparableTotal: available ? comparableCurrent : null,
       change: available ? percentageChange(comparableCurrent, comparablePrevious) : null

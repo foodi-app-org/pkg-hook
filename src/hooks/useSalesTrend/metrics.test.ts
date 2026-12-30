@@ -60,6 +60,28 @@ const trendOf = (points: SalesTrendPoint[], previousPoints: SalesTrendPoint[] = 
 }
 
 describe('buildSalesTrendModel', () => {
+  it('keeps malformed ratios as missing instead of producing NaN in accumulated values', () => {
+    const malformed = point('a', { grossRevenue: 10, orders: 1 })
+    const invalid = { ...point('b', { grossRevenue: 20, orders: 2 }), grossRevenue: Number.NaN }
+    const model = buildSalesTrendModel(trendOf([malformed, invalid, point('c', { grossRevenue: 30, orders: 3 })]), 'cumulative')!
+    expect(model.metrics.averageTicket.values).toEqual([10, null, null])
+    expect(model.metrics.refundRate.values).toEqual([0, null, null])
+    expect(model.metrics.gross.values).toEqual([10, null, null])
+    expect(model.metrics.averageTicket.total).toBeNull()
+  })
+  it('does not invent a cent from a fractional-cent payload', () => {
+    const model = buildSalesTrendModel(trendOf([point('a', { revenue: 0.005, grossRevenue: 0.005, orders: 1 })]))!
+    expect(model.metrics.net.values).toEqual([null])
+    expect(model.metrics.net.total).toBeNull()
+    expect(model.metrics.averageTicket.values).toEqual([null])
+    expect(model.metrics.netExTax.values).toEqual([null])
+  })
+
+  it('rounds large valid ratios in integer minor units', () => {
+    const model = buildSalesTrendModel(trendOf([point('a', { grossRevenue: 9999999999.99, refunds: 3333333333.33, orders: 3 })]))!
+    expect(model.metrics.averageTicket.values).toEqual([3333333333.33])
+    expect(model.metrics.refundRate.values).toEqual([33.33])
+  })
   it('returns null without a payload', () => {
     expect(buildSalesTrendModel(null)).toBeNull()
     expect(buildSalesTrendModel(undefined)).toBeNull()

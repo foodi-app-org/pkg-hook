@@ -1,7 +1,9 @@
-import { type ApolloError, gql, useQuery } from '@apollo/client'
+import { ApolloError, gql, useQuery } from '@apollo/client'
 import { useEffect, useMemo, useRef } from 'react'
 
 import { DashboardFilterInput } from '../useDashboardSummary'
+
+import { validSalesTrend } from './validation'
 
 import type { SalesTrend, SalesTrendGranularity } from './types'
 
@@ -29,8 +31,6 @@ const GET_SALES_TREND_METRICS = gql`
     delivery
     unitsSold
     averageTicket
-    corrections
-    correctionCount
     status
     metrics { id value }
   }
@@ -55,8 +55,6 @@ const GET_SALES_TREND_METRICS = gql`
       totalDelivery
       totalUnitsSold
       totalRefundCount
-      totalCorrectedSales
-      totalCorrections
       pendingRefunds
       cancelledOrders
       partiallyRefundedOrders
@@ -84,8 +82,6 @@ const GET_SALES_TREND = gql`
     delivery
     unitsSold
     averageTicket
-    corrections
-    correctionCount
     status
   }
 
@@ -109,8 +105,6 @@ const GET_SALES_TREND = gql`
       totalDelivery
       totalUnitsSold
       totalRefundCount
-      totalCorrectedSales
-      totalCorrections
       pendingRefunds
       cancelledOrders
       partiallyRefundedOrders
@@ -185,25 +179,34 @@ export const useSalesTrend = (filter: DashboardFilterInput = {}, options: UseSal
     notifyOnNetworkStatusChange: true
   })
 
-  const current: SalesTrend | undefined = data?.getDashboardSalesTrend
+  const refused = useRef(false)
+  const received: SalesTrend | undefined = data?.getDashboardSalesTrend
+  const invalid = Boolean(received) && !validSalesTrend(received)
+  const payloadError = useMemo(() => invalid ? new ApolloError({ errorMessage: 'El servidor devolvió datos financieros inválidos. Intenta actualizar.' }) : undefined, [invalid])
+  const failure = error ?? payloadError
+  // A refusal on a refetch of the same variables can leave Apollo's old cache
+  // in `data`. It must not remain visible (or reappear during a later retry).
+  const freshResponse = !loading && !failure && Boolean(received)
+  const blocked = invalid || Boolean(failure && !isConnectionError(failure)) || (refused.current && !freshResponse)
+  const current = blocked ? undefined : received
   // After a refusal the earlier figures stay hidden until the server answers with data: neither a retry
   // nor a lost connection brings them back.
-  const refused = useRef(false)
   useEffect(() => {
     if (loading) return
-    if (error && !isConnectionError(error)) refused.current = true
-    else if (!error && data) refused.current = false
-  }, [loading, error, data])
+    if (failure && !isConnectionError(failure)) refused.current = true
+    else if (!failure && current) refused.current = false
+  }, [loading, failure, current])
   // Keep the last payload on screen while the next one loads.
-  const keeps = !refused.current && (loading || (keepOnConnectionError && isConnectionError(error)))
-  const stale: SalesTrend | undefined = !skip && keeps ? previousData?.getDashboardSalesTrend : undefined
+  const keeps = !refused.current && !payloadError && (loading || (keepOnConnectionError && isConnectionError(error)))
+  const previous: SalesTrend | undefined = previousData?.getDashboardSalesTrend
+  const stale: SalesTrend | undefined = !skip && keeps && validSalesTrend(previous) ? previous : undefined
   const trend = skip ? undefined : current ?? stale
 
   return [
     trend,
     {
       loading,
-      error,
+      error: failure,
       refetch,
       /** A payload is on screen while another request is in flight. */
       refreshing: loading && Boolean(trend),

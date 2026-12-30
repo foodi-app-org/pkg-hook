@@ -8,7 +8,7 @@ import { useSalesTrend, type UseSalesTrendOptions } from './index'
 import type { DashboardFilterInput } from '../useDashboardSummary'
 
 
-type Pending = { from: string, answer: () => void, fail: (error: unknown) => void, deny: () => void }
+type Pending = { from: string, answer: () => void, answerInvalid: () => void, answerInvalidPoint: () => void, fail: (error: unknown) => void, deny: () => void }
 
 const point = (bucket: string, revenue: number) => ({
   __typename: 'DashboardTrendPoint', bucket, revenue, orders: 1, grossRevenue: revenue, refunds: 0, refundCount: 0, discounts: 0, taxes: 0,
@@ -37,6 +37,16 @@ const setup = (options: UseSalesTrendOptions = {}) => {
     pending.push({
       from,
       answer: () => { observer.next({ data: payload(from) }); observer.complete() },
+      answerInvalid: () => {
+        const malformed = payload(from)
+        malformed.getDashboardSalesTrend.totalRevenue = 0.005
+        observer.next({ data: malformed }); observer.complete()
+      },
+      answerInvalidPoint: () => {
+        const malformed = payload(from)
+        malformed.getDashboardSalesTrend.points[0].grossRevenue = Number.NaN
+        observer.next({ data: malformed }); observer.complete()
+      },
       fail: (error) => { observer.error(error) },
       deny: () => { observer.next({ data: null, errors: [{ message: 'Sin permiso' }] } as never); observer.complete() }
     })
@@ -52,6 +62,28 @@ const setup = (options: UseSalesTrendOptions = {}) => {
 const day = (index: number): string => `2026-12-${String(index).padStart(2, '0')}`
 
 describe('useSalesTrend', () => {
+  it('rejects a malformed total before it reaches the chart or breakdown and recovers on valid data', async () => {
+    const { result, rerender, pending, settle, last } = setup({ keepOnConnectionError: true })
+    await settle(() => pending[0].answer())
+    rerender({ from: day(2) })
+    await settle(() => last().answerInvalid())
+    expect(result.current[0]).toBeUndefined()
+    expect(result.current[1].error?.message).toMatch(/datos financieros inválidos/)
+    expect(result.current[1].isStale).toBe(false)
+    rerender({ from: day(3) })
+    await settle(() => last().answer())
+    expect(result.current[0]?.totalRevenue).toBe(3)
+    expect(result.current[1].error).toBeUndefined()
+  })
+
+  it('rejects a malformed point without showing it as zero or reusing the old chart', async () => {
+    const { result, rerender, pending, settle, last } = setup({ keepOnConnectionError: true })
+    await settle(() => pending[0].answer())
+    rerender({ from: day(2) })
+    await settle(() => last().answerInvalidPoint())
+    expect(result.current[0]).toBeUndefined()
+    expect(result.current[1].error?.message).toMatch(/datos financieros inválidos/)
+  })
   it('always ends on the last period after 20 quick changes answered in reverse order', async () => {
     const { result, rerender, pending, settle } = setup()
     await settle(() => pending[0].answer())
@@ -106,6 +138,19 @@ describe('useSalesTrend', () => {
     expect(result.current[0]).toBeUndefined()
     await settle(() => last().answer())
     expect(result.current[0]?.totalRevenue).toBe(2)
+  })
+
+  it('hides cached figures if a refresh of the same period is refused', async () => {
+    const { result, pending, settle, last } = setup({ keepOnConnectionError: true })
+    await settle(() => pending[0].answer())
+    await settle(() => { result.current[1].refetch().catch(() => {}) })
+    await settle(() => last().deny())
+    expect(result.current[0]).toBeUndefined()
+    expect(result.current[1].error).toBeDefined()
+    await settle(() => { result.current[1].refetch().catch(() => {}) })
+    expect(result.current[0]).toBeUndefined()
+    await settle(() => last().answer())
+    expect(result.current[0]?.totalRevenue).toBe(1)
   })
 
   it('does not bring refused figures back when the connection drops afterwards', async () => {
