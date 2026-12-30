@@ -6,6 +6,10 @@ export type SalesPeriodPreset =
   | 'today'
   | 'yesterday'
   | 'last7'
+  | 'last15'
+  | 'thisWeek'
+  | 'lastWeek'
+  | 'thisQuarter'
   | 'last30'
   | 'thisMonth'
   | 'lastMonth'
@@ -23,9 +27,13 @@ export const SALES_PERIOD_PRESETS: readonly SalesPeriodOption[] = [
   { id: 'today', label: 'Hoy' },
   { id: 'yesterday', label: 'Ayer' },
   { id: 'last7', label: 'Últimos 7 días' },
+  { id: 'last15', label: 'Últimos 15 días' },
   { id: 'last30', label: 'Últimos 30 días' },
+  { id: 'thisWeek', label: 'Esta semana' },
+  { id: 'lastWeek', label: 'Semana anterior' },
   { id: 'thisMonth', label: 'Este mes' },
   { id: 'lastMonth', label: 'Mes anterior' },
+  { id: 'thisQuarter', label: 'Este trimestre' },
   { id: 'thisYear', label: 'Este año' },
   { id: 'lastYear', label: 'Año anterior' },
   { id: 'custom', label: 'Rango personalizado' }
@@ -76,6 +84,18 @@ export const resolveSalesPeriodRange = (
       return { from: shift(today, -1), to: shift(today, -1) }
     case 'last7':
       return { from: shift(today, -6), to: today }
+    case 'last15':
+      return { from: shift(today, -14), to: today }
+    case 'thisWeek':
+    case 'lastWeek': {
+      const weekday = new Date(today + 'T00:00:00Z').getUTCDay()
+      const from = shift(today, -((weekday + 6) % 7) - (preset === 'lastWeek' ? 7 : 0))
+      return { from, to: shift(from, 6) }
+    }
+    case 'thisQuarter': {
+      const first = Math.floor((month - 1) / 3) * 3 + 1
+      return { from: `${year}-${pad(first)}-01`, to: `${year}-${pad(first + 2)}-${lastDayOfMonth(year, first + 2)}` }
+    }
     case 'last30':
       return { from: shift(today, -29), to: today }
     case 'thisMonth':

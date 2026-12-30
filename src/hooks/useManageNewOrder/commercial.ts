@@ -5,6 +5,8 @@ import { mapProductLines, type SaleProductLine, type SoldCartSnapshot } from './
 
 import type { InboxFinancialDetail, InboxFinancialSource } from './financial'
 
+const CORRECTED_BOARD_COLUMN = 'CORRECTED'
+
 export interface InboxSummary {
   currency?: string
   total?: string | null
@@ -17,6 +19,8 @@ export interface InboxSummary {
   orderType?: string | null
   table?: string | null
   paymentState?: string | null
+  /** A correction replaced this sale: its full refund is internal, not a customer refund. */
+  corrected?: boolean
   refundPending?: boolean
   refundStatus?: string | null
   confirmedRefund?: string | null
@@ -35,6 +39,8 @@ export interface InboxSaleSnapshot extends InboxFinancialSource {
   shoppingCarts?: (SoldCartSnapshot | null)[] | null
   table?: { tableName?: string | null, section?: string | null } | null
   client?: { clientName?: string | null, clientLastName?: string | null } | null
+  /** Derived by the backend; 'CORRECTED' marks a version replaced by a correction. */
+  boardColumnId?: string | null
   settlement?: { state: string, refundPending: boolean, returnedUnits?: number | null } | null
   refundSummary?: { commercialStatus?: string | null, confirmedRefundMinor?: string | null, pendingRefundMinor?: string | null, cancelledRefundMinor?: string | null, confirmedRefundCount?: number | null, pendingRefundCount?: number | null, cancelledRefundCount?: number | null, verified?: boolean | null } | null
 
@@ -89,6 +95,7 @@ export function mapInboxSummary(sale: InboxSaleSnapshot): InboxSummary {
     orderType: sale.channel === 1 ? 'Venta en local' : sale.channel === 2 ? 'Pedido online' : null,
     table: table || null,
     paymentState: sale.settlement?.state ?? null,
+    corrected: sale.boardColumnId === CORRECTED_BOARD_COLUMN,
     refundPending: sale.settlement?.refundPending,
     refundStatus: sale.refundSummary?.commercialStatus ?? null,
     confirmedRefund: amountFromMinor(sale.refundSummary?.confirmedRefundMinor),

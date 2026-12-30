@@ -1,4 +1,4 @@
-import { alreadyRegisteredSaleNotice, buildSaleVariables, createSaleAttemptTracker, hashSaleIntent, isAlreadyRegisteredSale, type SaleAttemptStorage, SALE_ALREADY_REGISTERED_MESSAGE, resolveSaleAttemptKeys, SALE_INTENT_PLACEHOLDER, saleAmountsIssue, saleCartBlock, saleCheckoutBlock, saleIntentFingerprint, salePreflightBlock, type SaleAttemptKeys, type SaleCartInput, type SaleCheckoutInput, type SalePreflightInput } from './sale-submission.utils'
+import { isSaleOutcomeUnknown, unknownSaleOutcomeNotice, alreadyRegisteredSaleNotice, buildSaleVariables, createSaleAttemptTracker, hashSaleIntent, isAlreadyRegisteredSale, type SaleAttemptStorage, SALE_ALREADY_REGISTERED_MESSAGE, resolveSaleAttemptKeys, SALE_INTENT_PLACEHOLDER, saleAmountsIssue, saleCartBlock, saleCheckoutBlock, saleIntentFingerprint, salePreflightBlock, type SaleAttemptKeys, type SaleCartInput, type SaleCheckoutInput, type SalePreflightInput } from './sale-submission.utils'
 
 const preflight = (over: Partial<SalePreflightInput> = {}): SalePreflightInput => ({
   busy: false,
@@ -415,5 +415,27 @@ describe('la huella ignora lo que el catálogo cambia sin cambiar la venta', () 
     ['precio del producto', {}, option, { ProPrice: 8000 }]
   ])('%s: es otra venta', (_label, changes, optional, line) => {
     expect(vars(changes, optional, line)).not.toBe(vars())
+  })
+})
+
+describe('H16: venta con resultado desconocido', () => {
+  it.each([
+    ['sin conexión', { networkError: new TypeError('Failed to fetch') }, true],
+    ['error 502 del servidor', { networkError: { statusCode: 502 } }, true],
+    ['respuesta 200 ilegible', { networkError: { statusCode: 200 } }, true],
+    ['rechazo 400', { networkError: { statusCode: 400 } }, false],
+    ['error de GraphQL', { graphQLErrors: [{ message: 'Sin permiso' }], networkError: null }, false],
+    ['error sin detalle', new Error('x'), false],
+    ['nada', null, false]
+  ])('%s → %s', (_name, error, expected) => {
+    expect(isSaleOutcomeUnknown(error)).toBe(expected)
+  })
+
+  it('dice que pudo quedar registrada, dónde revisar y cómo reintentar', () => {
+    const { description } = unknownSaleOutcomeNotice('T-1')
+    expect(description).toContain('la venta T-1 puede haber quedado registrada')
+    expect(description).toContain('Revisa Ventas')
+    expect(description).toContain('reintenta sin cambiar nada')
+    expect(unknownSaleOutcomeNotice(undefined).description).toContain('la venta puede haber')
   })
 })

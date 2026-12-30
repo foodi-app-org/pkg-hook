@@ -13,6 +13,8 @@ const mockServer = {
   orders: [] as Order[],
   /** Respuesta de la próxima venta. */
   sale: {} as Record<string, unknown>,
+  /** Error de la próxima venta, si la petición falla. */
+  failure: null as unknown,
   sent: [] as Array<Record<string, unknown>>,
   saved: [] as Array<{ kind: 'create' | 'update', version?: number }>,
   /** Último carrito enviado a guardar. */
@@ -33,10 +35,12 @@ jest.mock('@apollo/client', () => {
     useLazyQuery: () => [async () => ({ data: {} }), { data: undefined, loading: false }],
     useSubscription: () => ({ data: undefined }),
     useApolloClient: () => client,
-    useMutation: (document: { definitions: Array<{ name?: { value: string } }> }, options?: { onCompleted?: (data: unknown) => void }) => [
+    useMutation: (document: { definitions: Array<{ name?: { value: string } }> }, options?: { onCompleted?: (data: unknown) => void, onError?: (error: unknown, options: unknown) => void }) => [
       async ({ variables }: { variables: Record<string, unknown> }) => {
         if (!('expectedPendingSaleVersion' in variables || 'totalProductsPrice' in variables)) return { data: {} }
         mockServer.sent.push(variables)
+        // Igual que Apollo: con `onError`, la promesa se resuelve sin datos.
+        if (mockServer.failure) { options?.onError?.(mockServer.failure, { variables }); return { data: undefined, errors: mockServer.failure } }
         const data = { registerSalesStore: mockServer.sale }
         options?.onCompleted?.(data)
         return { data }
@@ -103,6 +107,7 @@ describe('useSales: orden en espera vinculada al carrito', () => {
     mockServer.sent.length = 0; mockServer.saved.length = 0
     mockServer.orders = [order(3)]
     mockServer.sale = charged
+    mockServer.failure = null
     await mount()
     await run(() => sales.handleResumePendingOrder('order_1'))
   })
@@ -192,6 +197,25 @@ describe('useSales: orden en espera vinculada al carrito', () => {
     expect(sales.pendingOrderIssue?.kind).toBe('CHANGED')
     await run(() => sales.handleSubmit())
     expect(mockServer.sent).toHaveLength(0)
+  })
+
+  it('H16: si se pierde la respuesta avisa que pudo quedar registrada y el reintento lleva la misma referencia', async () => {
+    notices.length = 0
+    mockServer.failure = { message: 'Failed to fetch', networkError: new TypeError('Failed to fetch'), graphQLErrors: [] }
+    await run(() => sales.handleSubmit())
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({ title: 'No sabemos si la venta quedó registrada', backgroundColor: 'warning' })
+    expect(notices[0].description).toContain(String(mockServer.sent[0].pCodeRef))
+    expect(cart()).toEqual(['A'])
+    await run(() => sales.handleSubmit())
+    expect(mockServer.sent[1].pCodeRef).toBe(mockServer.sent[0].pCodeRef)
+  })
+
+  it('H16: un rechazo del servidor muestra su motivo, no la duda', async () => {
+    notices.length = 0
+    mockServer.failure = { message: 'Sin permiso', networkError: null, graphQLErrors: [{ message: 'Sin permiso' }] }
+    await run(() => sales.handleSubmit())
+    expect(notices).toEqual([{ title: 'Lo sentimos', backgroundColor: 'error', description: 'Sin permiso' }])
   })
 
   it('cancelada en otro equipo: se desvincula y el siguiente cobro es una venta nueva', async () => {

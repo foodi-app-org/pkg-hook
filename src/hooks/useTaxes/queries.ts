@@ -64,6 +64,12 @@ export const GET_TAX_REPORT = gql`
           netTax
         }
       }
+      unclassified {
+        label
+        base
+        lineCount
+        saleCount
+      }
       reconciliation {
         balanced
         explanation

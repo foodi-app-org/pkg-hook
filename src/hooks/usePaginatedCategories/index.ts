@@ -14,6 +14,8 @@ export interface PaginatedCategory {
   ProDescription?: string | null
   ProImage?: string | null
   pState?: number | null
+  /** Productos activos de la categoría. */
+  productCount?: number | null
   createdAt?: string | null
   updatedAt?: string | null
 }
@@ -26,12 +28,29 @@ export interface CategoryPageMeta {
   mode: string
 }
 
+/** Categorías por estado en todo el comercio, sin búsqueda ni filtros; `total` no incluye las archivadas. */
+export interface CategoryStateCounts {
+  total: number
+  active: number
+  inactive: number
+  archived: number
+}
+
+export type CategorySortField = 'NAME' | 'STATE' | 'CREATED' | 'UPDATED'
+
+/** Un criterio de orden; lo aplica el servidor sobre toda la lista. */
+export interface CategorySort {
+  field: CategorySortField
+  direction: 'ASC' | 'DESC'
+}
+
 export interface CategoryPaginatedResponse {
   success: boolean
   message: string
   data: PaginatedCategory[]
   pagination: CategoryPageMeta
   nextCursor?: string | null
+  stateCounts?: CategoryStateCounts | null
 }
 
 export interface UsePaginatedCategoriesOptions {
@@ -39,6 +58,8 @@ export interface UsePaginatedCategoriesOptions {
   pageSize?: number
   search?: string
   pState?: number
+  /** Criterios en orden de prioridad. Vacío: las más recientes primero. */
+  sort?: readonly CategorySort[]
   enabled?: boolean
 }
 
@@ -47,15 +68,18 @@ export const usePaginatedCategories = ({
   pageSize: initialPageSize = 20,
   search = '',
   pState,
+  sort,
   enabled = true
 }: UsePaginatedCategoriesOptions = {}) => {
   const [page, setPage] = useState(Math.max(1, Math.floor(initialPage)))
   const [pageSize, setPageSize] = useState(Math.max(1, Math.min(100, Math.floor(initialPageSize))))
 
-  // Reset to first page when filtering or page size changes.
-  useEffect(() => { setPage(1) }, [search, pState, pageSize])
+  const sortKey = JSON.stringify(sort ?? [])
 
-  const { data, loading, error, refetch, networkStatus } = useQuery<{
+  // Reset to first page when filtering, sorting or page size changes.
+  useEffect(() => { setPage(1) }, [search, pState, pageSize, sortKey])
+
+  const { data, previousData, loading, error, refetch, networkStatus } = useQuery<{
     catProductsPaginated: CategoryPaginatedResponse
   }>(GET_PAGINATED_CATEGORY_PRODUCTS, {
     variables: {
@@ -63,7 +87,8 @@ export const usePaginatedCategories = ({
       max: pageSize,
       search: search.trim() || undefined,
       pState,
-      mode: 'offset'
+      mode: 'offset',
+      ...(sort?.length ? { sort } : {})
     },
     skip: !enabled,
     notifyOnNetworkStatusChange: true,
@@ -93,6 +118,10 @@ export const usePaginatedCategories = ({
   return {
     categories: result?.data ?? [],
     data: result?.data ?? [],
+    /** Última respuesta mientras llega la primera de otra página, filtro u orden; null si la consulta actual ya respondió. */
+    previous: result ? null : previousData?.catProductsPaginated ?? null,
+    /** Contadores del comercio. Mientras llega la respuesta siguen los últimos conocidos. */
+    stateCounts: (result ?? previousData?.catProductsPaginated)?.stateCounts ?? null,
     pagination: meta,
     page,
     pageSize,

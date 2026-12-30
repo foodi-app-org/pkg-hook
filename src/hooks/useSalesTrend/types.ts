@@ -19,6 +19,9 @@ export interface SalesTrendPoint {
   delivery: number
   unitsSold: number
   averageTicket: number
+  /** Effect of the content corrections applied in the interval (new − replaced value), already inside gross and net. */
+  corrections?: number
+  correctionCount?: number
   status: SalesTrendPointStatus
   /** Requested catalog metrics, in request order (only when `metrics` was asked for). */
   metrics?: DashboardMetricValue[]
@@ -53,6 +56,10 @@ export interface SalesTrend {
   totalDelivery: number
   totalUnitsSold: number
   totalRefundCount: number
+  /** Sales whose content was corrected in the period (count once, with their final value). */
+  totalCorrectedSales?: number
+  /** Effect of those corrections, already inside the gross and net sales. */
+  totalCorrections?: number
   pendingRefunds: number
   cancelledOrders: number
   partiallyRefundedOrders: number
@@ -128,8 +135,28 @@ export interface SalesTrendModel {
   comparableIntervals: number
   hasSales: boolean
   hasRefunds: boolean
+  /** Content corrections per interval: they explain a negative figure without refunds. */
+  corrections: SalesTrendCorrection[]
   /** True when no interval has any movement at all. */
   isEmpty: boolean
+}
+
+export interface SalesTrendCorrection {
+  /** New − replaced value of the sales corrected in the interval. */
+  amount: number
+  count: number
+}
+
+/** Findings of an additive indicator over the finished intervals. */
+export interface SalesTrendInsights {
+  /** Finished intervals considered. */
+  intervals: number
+  /** Finished intervals without sales, refunds or corrections. */
+  idleIntervals: number
+  best: { index: number, value: number } | null
+  worst: { index: number, value: number } | null
+  average: number
+  median: number
 }
 
 /* ---------- Metric catalog and financial metrics (server contract) ---------- */

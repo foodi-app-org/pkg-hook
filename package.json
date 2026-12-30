@@ -71,13 +71,15 @@
     "build:types": "tsc -p . --rootDir src --declaration --emitDeclarationOnly --noCheck --outDir dist"
   },
   "types": "dist/index.d.ts",
-  "version": "1.15.13",
+  "version": "1.15.17",
   "files": [
     "dist",
     "src",
     "README.md",
     "!**/*.test.ts",
     "!**/*.test.tsx",
+    "!**/*.test.d.ts",
+    "!**/*.spec.d.ts",
     "!**/.env*",
     "!**/*.map"
   ]

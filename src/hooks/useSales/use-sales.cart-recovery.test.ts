@@ -1,17 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals'
 import { act, createElement } from 'react'
 
+import { SALE_ALREADY_REGISTERED_MESSAGE } from './helpers/sale-submission.utils'
+
 /**
  * Recargas, respuestas perdidas y pestañas: el carrito nunca debe quedar cobrable dos veces. `usePendingOrders` es el
  * real; solo se simula la red, con un servidor de órdenes que sigue la regla del back (id único y versión esperada).
  */
 type Row = { id: string, ticket: string, status: string, version: number, snapshot: string, total: string, reference: string | null }
-type Notice = { title: string, description: string }
+type Notice = { title: string, description: string, backgroundColor?: string, saleReference?: string }
 const mockServer = {
   rows: new Map<string, Row>(),
   /** Qué pasa con el próximo guardado: LOST = se guarda y la respuesta no llega; DOWN = no llega al servidor. */
   next: [] as Array<'LOST' | 'DOWN' | 'REJECT'>,
-  sent: [] as Array<Record<string, unknown>>
+  sent: [] as Array<Record<string, unknown>>,
+  /** Respuesta del registro de la venta; null: no contesta nada útil. */
+  sale: null as { success: boolean, message: string } | null
 }
 const mockNoop = () => undefined
 const mockCookies = new Map<string, string>()
@@ -41,10 +45,17 @@ jest.mock('@apollo/client', () => {
     useLazyQuery: () => [async () => ({ data: {} }), { data: undefined, loading: false }],
     useSubscription: () => ({ data: undefined }),
     useApolloClient: () => client,
-    useMutation: () => [async ({ variables }: { variables: Record<string, unknown> }) => {
+    useMutation: (_document: unknown, options?: { onCompleted?: (data: unknown) => void }) => [async ({ variables }: { variables: Record<string, unknown> }) => {
       const input = variables.input as Parameters<typeof save>[0] | undefined
       if (input?.snapshot) return { data: { savePendingSale: save(input) } }
-      if ('totalProductsPrice' in variables) mockServer.sent.push(variables)
+      if ('totalProductsPrice' in variables) {
+        mockServer.sent.push(variables)
+        if (mockServer.sale) {
+          const data = { registerSalesStore: mockServer.sale }
+          options?.onCompleted?.(data)
+          return { data }
+        }
+      }
       return { data: {} }
     }, { loading: false }]
   }
@@ -88,7 +99,7 @@ describe('useSales: el carrito tras recargas y respuestas perdidas', () => {
       addEventListener: mockNoop, removeEventListener: mockNoop, localStorage: { getItem: () => null, setItem: mockNoop, removeItem: mockNoop }
     })
     process.env.NEXT_LOCAL_SALES_STORE = 'cart'
-    mockCookies.clear(); mockServer.rows.clear(); mockServer.next.length = 0; mockServer.sent.length = 0; notices.length = 0
+    mockCookies.clear(); mockServer.rows.clear(); mockServer.next.length = 0; mockServer.sent.length = 0; mockServer.sale = null; notices.length = 0
   })
   afterEach(() => { [...open].forEach(item => { item.close() }) })
 
@@ -131,6 +142,33 @@ describe('useSales: el carrito tras recargas y respuestas perdidas', () => {
     expect(mockServer.sent).toHaveLength(1)
     expect(mockServer.sent[0]).toMatchObject({ tableSessionId: 'tab-1' })
     expect(mockServer.sent[0]).not.toHaveProperty('pendingSaleId')
+  })
+
+  it.each([
+    ['nueva', 'Venta creada', 'success'],
+    ['ya registrada', SALE_ALREADY_REGISTERED_MESSAGE, 'warning']
+  ])('venta %s confirmada sin control de caja: vacía el carrito, no vuelve al recargar y avisa una vez con su referencia', async (_name, message, backgroundColor) => {
+    const pos = await mount()
+    await run(() => pos.sales().dispatch(cartState('A')))
+    mockServer.sale = { success: true, message }
+    await run(() => pos.sales().handleSubmit())
+    expect(ids(pos)).toEqual([])
+    expect(notices).toEqual([expect.objectContaining({ backgroundColor, saleReference: mockServer.sent[0].pCodeRef })])
+    // Salir sin cerrar la confirmación y volver: no queda nada que cobrar otra vez.
+    pos.close()
+    const again = await mount()
+    expect(ids(again)).toEqual([])
+    await run(() => again.sales().handleSubmit())
+    expect(mockServer.sent.flatMap(sale => sale.input)).toHaveLength(1)
+  })
+
+  it('venta rechazada: conserva el carrito y avisa el motivo sin referencia', async () => {
+    const pos = await mount()
+    await run(() => pos.sales().dispatch(cartState('A')))
+    mockServer.sale = { success: false, message: 'Caja cerrada' }
+    await run(() => pos.sales().handleSubmit())
+    expect(ids(pos)).toEqual(['A'])
+    expect(notices).toEqual([{ title: 'Error', backgroundColor: 'error', description: 'Caja cerrada' }])
   })
 
   it('guardar en espera con la respuesta perdida: reintentar, con otro contenido y tras recargar, deja una orden con el carrito de ahora', async () => {

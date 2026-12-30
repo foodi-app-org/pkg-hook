@@ -1,3 +1,5 @@
+import { print } from 'graphql'
+
 import {
   buildProductTaxInput,
   readExcelTaxCode,
@@ -8,6 +10,11 @@ import {
   toTaxCodeInput,
   toTaxReportVariables
 } from './helpers'
+import { GET_TAX_REPORT } from './queries'
+
+it('el reporte fiscal pide lo vendido sin clasificar con los campos del contrato', () => {
+  expect(print(GET_TAX_REPORT).replace(/\s+/g, ' ')).toContain('unclassified { label base lineCount saleCount }')
+})
 
 describe('useTaxes/helpers', () => {
   it('mapea herencia (null) vs explícito', () => {

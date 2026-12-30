@@ -7,6 +7,7 @@ export const INBOX_COMMERCIAL_SUMMARY = gql`
     table { tableName section }
     client { clientName clientLastName }
     settlement { state refundPending }
+    boardColumnId
     financials {
       currency breakdownVerified
       exact { payableTotal discountAmount }

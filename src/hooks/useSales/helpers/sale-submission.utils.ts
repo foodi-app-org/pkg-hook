@@ -326,3 +326,30 @@ export function alreadyRegisteredSaleNotice (message: unknown, code: string, rep
       : `La referencia ${code} ya estaba registrada. No se registró una venta nueva; verifica antes de cobrar.`
   }
 }
+
+/**
+ * ¿El envío terminó sin saber si el servidor registró la venta? Sin conexión, respuesta cortada o ilegible, o error 5xx.
+ * Un error de GraphQL o un 4xx es una respuesta del servidor: la venta no se registró.
+ * @param error error de la mutación de venta
+ * @returns true si la venta pudo quedar registrada
+ */
+export function isSaleOutcomeUnknown (error: unknown): boolean {
+  const { graphQLErrors, networkError } = (error ?? {}) as { graphQLErrors?: readonly unknown[], networkError?: { statusCode?: unknown } | null }
+  if (!networkError || (graphQLErrors?.length ?? 0) > 0) return false
+  const status = networkError.statusCode
+  return !(typeof status === 'number' && status >= 400 && status < 500)
+}
+
+/**
+ * Aviso de venta con resultado desconocido.
+ * @param code referencia enviada
+ * @returns notificación warning
+ */
+export function unknownSaleOutcomeNotice (code: unknown): { title: string, backgroundColor: 'warning', description: string } {
+  const reference = typeof code === 'string' && code !== '' ? ` ${code}` : ''
+  return {
+    title: 'No sabemos si la venta quedó registrada',
+    backgroundColor: 'warning',
+    description: `Se perdió la conexión y la venta${reference} puede haber quedado registrada. Revisa Ventas antes de cobrar de nuevo, o reintenta sin cambiar nada: si ya quedó, no se duplica.`
+  }
+}

@@ -1,4 +1,5 @@
 import { mapInboxDetail, mapInboxSummary, type InboxSaleSnapshot } from './commercial'
+import { INBOX_COMMERCIAL_SUMMARY } from './queries'
 
 const snapshot: InboxSaleSnapshot = {
   idStore: 'store-1', pCodeRef: 'T-1', channel: 1,
@@ -75,4 +76,17 @@ it('un impuesto de la línea se informa con su snapshot y base, sin recalcular',
     { key: 'tax', label: 'IVA (incluido)', value: '13411.76', effect: 'INFO', rate: 19 },
     { key: 'tax-base', label: 'Base gravable', value: '70588.24', effect: 'INFO' }
   ])
+})
+
+it('marca como corregida solo la venta que el servidor pone en la columna de corregidas', () => {
+  const refunded = { ...snapshot, settlement: { state: 'FULLY_REFUNDED', refundPending: false, returnedUnits: 2 } }
+
+  expect(mapInboxSummary({ ...refunded, boardColumnId: 'CORRECTED' })).toMatchObject({ corrected: true, paymentState: 'FULLY_REFUNDED' })
+  expect(mapInboxSummary({ ...refunded, boardColumnId: 'REFUNDED' }).corrected).toBe(false)
+  expect(mapInboxSummary(refunded).corrected).toBe(false)
+  expect(mapInboxDetail({ ...refunded, boardColumnId: 'CORRECTED' }).summary.corrected).toBe(true)
+})
+
+it('la consulta de pedidos recientes pide la columna de la que sale la marca', () => {
+  expect(INBOX_COMMERCIAL_SUMMARY.loc?.source.body).toContain('boardColumnId')
 })
